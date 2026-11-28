@@ -28,7 +28,15 @@ export function creerDb({ client = process.env.DB_CLIENT || 'better-sqlite3', fi
 export function authentifier(req, _res, next) {
   const id = Number(req.get('X-User-Id'));
   if (!Number.isInteger(id) || id <= 0) return next(new ApiError(401, 'Authentification requise'));
-  req.user = { id, role: req.get('X-User-Role') || 'ETUDIANT' };
+  req.user = { id, role: (req.get('X-User-Role') || 'ETUDIANT').toUpperCase() };
+  next();
+}
+
+export function exigerModerateur(req, _res, next) {
+  const role = String(req?.user?.role || '').toUpperCase();
+  if (!['MODERATEUR', 'ADMIN'].includes(role)) {
+    return next(new ApiError(403, 'Accès réservé aux modérateurs et administrateurs'));
+  }
   next();
 }
 

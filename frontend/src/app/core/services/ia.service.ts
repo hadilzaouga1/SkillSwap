@@ -2,29 +2,74 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { API_URLS } from '../config/api.config';
-import { IaBrouillonSeance, IaChatReponse, IaMessage } from '../models/ia.model';
+import {
+  IaBrouillonSeance,
+  IaChatReponse,
+  IaMessage,
+  IaModerationReponse,
+} from '../models/ia.model';
 
+export interface PreAnalyseSignalementPayload {
+  reportType?: string;
+  targetType?: 'SKILL' | 'EXCHANGE' | 'SESSION' | 'REVIEW' | 'USER';
+  targetId?: number | string | null;
+  reason: string;
+  details?: string;
+  historyCount?: number;
+}
 
 @Injectable({ providedIn: 'root' })
 export class IaService {
-  private base = `${API_URLS.gateway}/ai`;
+  private readonly baseUrl = `${API_URLS.gateway}/ai`;
+
   constructor(private http: HttpClient) {}
 
-  discuter(message: string, historique: IaMessage[], page: string): Observable<IaChatReponse> {
-    const history = historique.slice(-10).map((m) => ({ role: m.role, content: m.content }));
-    return this.http.post<IaChatReponse>(`${this.base}/chat`, { message, history, context: { page } });
+  chat(
+    message: string,
+    history: IaMessage[] = [],
+    context: { page?: string } = {}
+  ): Observable<IaChatReponse> {
+    return this.http.post<IaChatReponse>(`${this.baseUrl}/chat`, {
+      message,
+      history,
+      context,
+    });
   }
 
-  brouillonSeance(skillTitle: string, opts: { level?: string | null; durationHours?: number | null; mode?: string | null; extra?: string | null } = {}):
-    Observable<{ draft: IaBrouillonSeance; provider: string }> {
-    return this.http.post<{ draft: IaBrouillonSeance; provider: string }>(`${this.base}/session-draft`, { skillTitle, ...opts });
+  brouillonCompetence(
+    titre: string,
+    niveau?: 'DEBUTANT' | 'INTERMEDIAIRE' | 'AVANCE' | null
+  ): Observable<{ description: string; disponibilites?: string | null; provider: string }> {
+    return this.http.post<{ description: string; disponibilites?: string | null; provider: string }>(
+      `${this.baseUrl}/skill-draft`,
+      { titre, niveau: niveau ?? null }
+    );
   }
 
-  brouillonCompetence(titre: string, niveau?: string | null): Observable<{ description: string; disponibilites?: string; provider: string }> {
-    return this.http.post<{ description: string; disponibilites?: string; provider: string }>(`${this.base}/skill-draft`, { titre, niveau });
+  brouillonSeance(payload: {
+    skillTitle: string;
+    level?: 'DEBUTANT' | 'INTERMEDIAIRE' | 'AVANCE' | null;
+    durationHours?: number | null;
+    mode?: 'ONLINE' | 'IN_PERSON' | 'HYBRID' | null;
+    extra?: string | null;
+  }): Observable<{ draft: IaBrouillonSeance; provider: string }> {
+    return this.http.post<{ draft: IaBrouillonSeance; provider: string }>(
+      `${this.baseUrl}/session-draft`,
+      payload
+    );
   }
 
-  ameliorer(text: string, kind: 'description' | 'skill' | 'request' | 'review'): Observable<{ text: string; tips: string[]; provider: string }> {
-    return this.http.post<{ text: string; tips: string[]; provider: string }>(`${this.base}/improve-text`, { text, kind });
+  ameliorer(
+    text: string,
+    kind: 'description' | 'skill' | 'request' | 'review' = 'description'
+  ): Observable<{ text: string; tips: string[]; provider: string }> {
+    return this.http.post<{ text: string; tips: string[]; provider: string }>(
+      `${this.baseUrl}/improve-text`,
+      { text, kind }
+    );
+  }
+
+  preAnalyserSignalement(payload: PreAnalyseSignalementPayload): Observable<IaModerationReponse> {
+    return this.http.post<IaModerationReponse>(`${this.baseUrl}/moderation-assist`, payload);
   }
 }

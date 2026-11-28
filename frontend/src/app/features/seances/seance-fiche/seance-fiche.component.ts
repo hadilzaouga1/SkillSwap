@@ -6,9 +6,9 @@ import { SeanceService } from '../../../core/services/seance.service';
 import { IaService } from '../../../core/services/ia.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { AuthService } from '../../../core/services/auth.service';
-import { CompetenceService } from '../../../core/services/competence.service'; // <-- AJOUT
-import { Competence } from '../../../core/models/competence.model'; // <-- AJOUT
-import { API_URLS } from '../../../core/config/api.config'; // <-- AJOUT
+import { CompetenceService } from '../../../core/services/competence.service';
+import { Competence } from '../../../core/models/competence.model';
+import { API_URLS } from '../../../core/config/api.config';
 import {
   EtapeProgramme, FORMAT_LIBELLES, MODE_LIBELLES, SeanceContenu, SeanceFormat,
   SeanceMode, SeanceReponse, SupportSeance
@@ -30,8 +30,8 @@ export class SeanceFicheComponent implements OnInit {
   edition = false;
   enCours = false;
 
-  competence: Competence | null = null; // <-- AJOUT
-  baseUrl = API_URLS.gateway.replace('/api', ''); // <-- AJOUT
+  competence: Competence | null = null;
+  baseUrl = API_URLS.gateway.replace('/api', '');
 
   form: SeanceContenu = this.vide();
   objectifsTexte = '';
@@ -52,7 +52,7 @@ export class SeanceFicheComponent implements OnInit {
     public auth: AuthService,
     private ia: IaService, 
     private notifications: NotificationService,
-    private competenceService: CompetenceService // <-- AJOUT
+    private competenceService: CompetenceService 
   ) {}
 
   ngOnInit(): void {
@@ -60,7 +60,6 @@ export class SeanceFicheComponent implements OnInit {
     this.charger();
   }
 
-  // --- GESTION DU BOUTON VISIO ---
   rejoindreReunion(event: Event): void {
     if (!this.data?.exchange.proposedDateTime) return;
     
@@ -68,7 +67,7 @@ export class SeanceFicheComponent implements OnInit {
     const proposed = new Date(this.data.exchange.proposedDateTime);
     
     if (now < proposed) {
-      event.preventDefault(); // Bloque l'ouverture du lien
+      event.preventDefault(); 
       const dateStr = proposed.toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
       alert(`La séance est prévue le ${dateStr}. Vous ne pouvez pas rejoindre la réunion avant l'heure prévue.`);
     }
@@ -83,11 +82,10 @@ export class SeanceFicheComponent implements OnInit {
         this.data = d; 
         this.loading = false; 
         
-        // Récupérer le PDF de la compétence initiale
         if (d.exchange.skillId) {
           this.competenceService.getCompetence(d.exchange.skillId).subscribe({
             next: (c) => this.competence = c,
-            error: () => {} // On ignore si la compétence n'est plus trouvée
+            error: () => {} 
           });
         }
 
@@ -128,7 +126,6 @@ export class SeanceFicheComponent implements OnInit {
     if (!this.data) return;
     this.form = JSON.parse(JSON.stringify(this.data.session));
     
-    // Le lien Jitsi est auto-généré, on s'assure qu'il est bien pré-rempli pour l'affichage
     if (!this.form.meetingLink && this.data.exchange.meetingLink) {
       this.form.meetingLink = this.data.exchange.meetingLink;
     }
@@ -143,15 +140,19 @@ export class SeanceFicheComponent implements OnInit {
     this.erreur = '';
   }
 
-  // ... (Le reste des méthodes reste identique : genererAvecIa, ameliorerDescription, enregistrer, etc.)
-  // Je remets les méthodes existantes ici pour que tu aies le fichier complet
-  
   genererAvecIa(): void {
     const titre = (this.form.title || this.data?.exchange.skillTitle || '').trim();
     if (titre.length < 2) { this.erreur = 'Saisissez d\'abord un titre.'; return; }
     this.iaEnCours = true; this.erreur = '';
-    this.ia.brouillonSeance(titre, { level: this.form.level, durationHours: this.data?.exchange.durationHours ?? 1,
-                                     mode: this.form.mode, extra: this.form.description }).subscribe({
+
+    // CORRECTION : utilisation de "skillTitle" au lieu de "titre" pour correspondre au service
+    this.ia.brouillonSeance({
+      skillTitle: titre, 
+      level: this.form.level, 
+      durationHours: this.data?.exchange.durationHours ?? 1,
+      mode: this.form.mode, 
+      extra: this.form.description
+    }).subscribe({
       next: ({ draft }) => {
         const f = this.form;
         f.title = f.title || draft.title;
@@ -169,7 +170,7 @@ export class SeanceFicheComponent implements OnInit {
         this.succes = 'Brouillon généré par l\'IA : relisez-le et adaptez-le avant d\'enregistrer.';
         this.iaEnCours = false;
       },
-      error: (e) => { this.erreur = messageErreur(e); this.iaEnCours = false; }
+      error: (e: any) => { this.erreur = messageErreur(e); this.iaEnCours = false; }
     });
   }
 
@@ -177,8 +178,8 @@ export class SeanceFicheComponent implements OnInit {
     if ((this.form.description || '').trim().length < 3) return;
     this.iaEnCours = true;
     this.ia.ameliorer(this.form.description!, 'description').subscribe({
-      next: (r) => { this.form.description = r.text; this.iaConseils = r.tips; this.iaEnCours = false; },
-      error: (e) => { this.erreur = messageErreur(e); this.iaEnCours = false; }
+      next: (r: any) => { this.form.description = r.text; this.iaConseils = r.tips; this.iaEnCours = false; },
+      error: (e: any) => { this.erreur = messageErreur(e); this.iaEnCours = false; }
     });
   }
 
@@ -219,7 +220,7 @@ export class SeanceFicheComponent implements OnInit {
         this.succes = 'La fiche de la séance a été enregistrée avec succès !';
         this.notifications.signalerFiche(this.exchangeId); 
       },
-      error: (e) => { 
+      error: (e: any) => { 
         this.erreur = messageErreur(e); 
         this.enCours = false; 
       }
@@ -230,7 +231,7 @@ export class SeanceFicheComponent implements OnInit {
     this.erreur = ''; this.succes = '';
     this.service.ajouterLien(this.exchangeId, this.lienTitre.trim(), this.lienUrl.trim(), this.lienDescription.trim() || undefined).subscribe({
       next: () => { this.lienTitre = this.lienUrl = this.lienDescription = ''; this.succes = 'Lien ajouté.'; this.notifications.signalerFiche(this.exchangeId); this.recharger(); },
-      error: (e) => (this.erreur = messageErreur(e))
+      error: (e: any) => (this.erreur = messageErreur(e))
     });
   }
 
@@ -245,7 +246,7 @@ export class SeanceFicheComponent implements OnInit {
     this.erreur = ''; this.succes = ''; this.enCours = true;
     this.service.ajouterPdf(this.exchangeId, this.pdfFichier, this.pdfTitre.trim()).subscribe({
       next: () => { this.pdfFichier = null; this.pdfTitre = ''; this.succes = 'PDF ajouté.'; this.enCours = false; this.notifications.signalerFiche(this.exchangeId); this.recharger(); },
-      error: (e) => { this.erreur = messageErreur(e); this.enCours = false; }
+      error: (e: any) => { this.erreur = messageErreur(e); this.enCours = false; }
     });
   }
 
@@ -256,7 +257,7 @@ export class SeanceFicheComponent implements OnInit {
         window.open(url, '_blank');
         setTimeout(() => URL.revokeObjectURL(url), 60000);
       },
-      error: (e) => (this.erreur = messageErreur(e))
+      error: (e: any) => (this.erreur = messageErreur(e))
     });
   }
 
@@ -268,7 +269,7 @@ export class SeanceFicheComponent implements OnInit {
     if (!confirm(`Supprimer « ${s.title} » ?`)) return;
     this.service.supprimer(this.exchangeId, s.id).subscribe({
       next: () => { this.succes = 'Support supprimé.'; this.recharger(); },
-      error: (e) => (this.erreur = messageErreur(e))
+      error: (e: any) => (this.erreur = messageErreur(e))
     });
   }
 
@@ -278,7 +279,7 @@ export class SeanceFicheComponent implements OnInit {
         this.data = d;
         if (d.canEdit && !d.exists) this.ouvrirEdition();
       }, 
-      error: (e) => (this.erreur = messageErreur(e)) 
+      error: (e: any) => (this.erreur = messageErreur(e)) 
     });
   }
 }
