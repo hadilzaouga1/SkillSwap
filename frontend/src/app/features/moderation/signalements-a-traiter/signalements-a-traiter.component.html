@@ -1,0 +1,98 @@
+<div class="space-y-8">
+  <!-- En-tête -->
+  <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+    <div>
+      <h1 class="text-3xl font-extrabold text-gray-900">Signalements à traiter</h1>
+      <p class="text-gray-500 mt-2">Gérez les signalements des étudiants et prenez les décisions appropriées.</p>
+    </div>
+  </div>
+
+  <!-- Message d'erreur -->
+  <p *ngIf="erreur" class="bg-red-50 text-red-500 p-4 rounded-xl text-sm font-medium border border-red-100">
+    {{ erreur }}
+  </p>
+
+  <!-- Chargement -->
+  <div *ngIf="loading" class="text-center py-10">
+    <p class="text-gray-500">Chargement des signalements...</p>
+  </div>
+
+  <!-- Aucun signalement -->
+  <div *ngIf="!loading && signalements.length === 0" class="bg-white p-10 rounded-[2rem] shadow-sm border border-gray-100 text-center">
+    <p class="text-gray-500 text-lg">Aucun signalement en attente. Tout va bien ! 🎉</p>
+  </div>
+
+  <!-- Grille des signalements -->
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div *ngFor="let s of signalements" 
+         class="bg-white rounded-[2rem] p-6 border border-gray-100 shadow-sm hover:shadow-2xl transition-all duration-300 group flex flex-col">
+      
+      <div class="flex justify-between items-start mb-4">
+        <div class="space-y-2">
+          <span class="bg-red-50 text-red-600 text-xs font-bold px-3 py-1.5 rounded-lg inline-block">
+            Signalement #{{ s.id }}
+          </span>
+          <p class="text-sm font-bold text-gray-900">
+            Cible : <span class="text-gray-500">{{ s.targetType }} (ID: {{ s.targetId }})</span>
+          </p>
+          <p class="text-sm font-bold text-gray-900">
+            Motif : <span class="text-red-500">{{ s.reason }}</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="bg-gray-50 rounded-xl p-4 mb-4 flex-1">
+        <p class="text-sm text-gray-600 italic">"{{ s.details || 'Aucun détail fourni.' }}"</p>
+      </div>
+
+      <div class="flex items-center justify-end pt-4 border-t border-gray-50 mt-auto">
+        <button (click)="ouvrirDecision(s)" 
+                class="bg-[#5B8A72] text-white px-6 py-2.5 rounded-xl text-sm font-bold shadow-lg shadow-[#5B8A72]/30 hover:bg-[#4A725D] transition-colors">
+          Traiter
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal de décision (s'affiche au clic sur "Traiter") -->
+<div *ngIf="selectedSignalement" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+  <div class="bg-white rounded-[2rem] p-8 w-full max-w-lg shadow-2xl animate-fade-in">
+    <h2 class="text-2xl font-extrabold text-gray-900 mb-6">
+      Traiter le signalement #{{ selectedSignalement.id }}
+    </h2>
+    
+    <div class="space-y-6">
+      <!-- Choix de la décision -->
+      <div>
+        <label class="block text-sm font-bold text-gray-700 mb-2">Décision</label>
+        <select [(ngModel)]="decision" 
+                class="w-full bg-gray-50 border border-gray-200 text-gray-800 text-sm rounded-xl p-3 outline-none focus:ring-2 focus:ring-primary/50">
+          <option value="ACCEPTE">Accepter le signalement (Sanctionner)</option>
+          <option value="REJETE">Rejeter le signalement (Aucune sanction)</option>
+        </select>
+      </div>
+
+      <!-- Note / Justification -->
+      <div>
+        <label class="block text-sm font-bold text-gray-700 mb-2">Note (justification)</label>
+        <textarea [(ngModel)]="note" 
+                  rows="3" 
+                  placeholder="Expliquez votre décision..." 
+                  class="w-full bg-gray-50 border border-gray-200 text-gray-800 text-sm rounded-xl p-3 outline-none resize-none focus:ring-2 focus:ring-primary/50"></textarea>
+      </div>
+    </div>
+
+    <!-- Boutons -->
+    <div class="flex justify-end gap-3 mt-8">
+      <button (click)="annulerDecision()" 
+              class="px-6 py-3 rounded-xl text-sm font-bold text-gray-500 hover:bg-gray-100 transition-colors">
+        Annuler
+      </button>
+      <button (click)="validerDecision()" 
+              class="bg-[#5B8A72] text-white px-6 py-3 rounded-xl text-sm font-bold shadow-lg shadow-[#5B8A72]/30 hover:bg-[#4A725D] transition-colors">
+        Enregistrer la décision
+      </button>
+    </div>
+  </div>
+</div>
