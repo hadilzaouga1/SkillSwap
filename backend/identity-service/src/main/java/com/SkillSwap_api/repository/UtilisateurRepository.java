@@ -9,6 +9,8 @@ import java.util.Optional;
 @Repository
 public interface UtilisateurRepository extends JpaRepository<Utilisateur, Long> {
 
+    boolean existsByEmailIgnoreCase(String email);
+
     /** Recherche par email sans tenir compte des majuscules (connexion). */
     Optional<Utilisateur> findByEmailIgnoreCase(String email);
 
