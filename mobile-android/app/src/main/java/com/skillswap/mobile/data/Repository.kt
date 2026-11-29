@@ -19,6 +19,7 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.io.File
 import java.io.IOException
 
+
 /**
  * Accès aux données du backend (via la passerelle) pour toutes les fonctions hors authentification.
  *

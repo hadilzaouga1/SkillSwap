@@ -130,13 +130,24 @@ public class CompetenceController {
 
     // ------------------------------------------------------------ documents PDF
 
-    /** Ouvre un PDF enregistré (affiché dans le navigateur). */
-    @GetMapping("/files/{filename:.+}")
+    /** ✅ Nouvelle route pour les fichiers uploadés après la modification. */
+    @GetMapping("/documents/{filename:.+}")
     public ResponseEntity<Resource> ouvrirFichier(@PathVariable("filename") String filename) {
+        return servirFichier(filename);
+    }
+
+    /** ✅ Ancienne route conservée pour les fichiers déjà en base de données. */
+    @GetMapping("/files/{filename:.+}")
+    public ResponseEntity<Resource> ouvrirAncienFichier(@PathVariable("filename") String filename) {
+        return servirFichier(filename);
+    }
+
+    /** Méthode commune pour éviter de dupliquer le code. */
+    private ResponseEntity<Resource> servirFichier(String filename) {
         try {
             Path filePath = fileStorageLocation.resolve(filename).normalize();
 
-            // Sécurité : on ne sort jamais du dossier de stockage (ex. filename = "../../secret")
+            // Sécurité : on ne sort jamais du dossier de stockage
             if (!filePath.startsWith(fileStorageLocation) || !Files.isRegularFile(filePath)) {
                 return ResponseEntity.notFound().build();
             }

@@ -41,7 +41,7 @@ fun PublicationScreen(vm: PublicationViewModel, onRetour: () -> Unit, onPublie: 
             Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // ✅ MessageErreur est importé depuis le même package (Common.kt)
+            // MessageErreur est importé depuis le même package (Common.kt)
             MessageErreur(erreur)
 
             OutlinedTextField(titre, { titre = it }, label = { Text("Titre *") }, modifier = Modifier.fillMaxWidth())

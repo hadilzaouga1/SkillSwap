@@ -15,6 +15,7 @@ import com.skillswap.mobile.data.Exchange
 import com.skillswap.mobile.data.Repository
 import com.skillswap.mobile.ui.vmDe
 import com.skillswap.mobile.vm.EchangesViewModel
+import com.skillswap.mobile.vm.SignalerViewModel
 
 @Composable
 fun EchangesTab(repo: Repository, actions: HomeActions, refresh: Int) {
@@ -99,7 +100,15 @@ private fun CarteEchange(
         if (e.status in listOf("ACCEPTED", "AWAITING_CONFIRMATION", "COMPLETED")) {
             var litige by remember(e.id) { mutableStateOf(false) }
             TextButton(onClick = { litige = true }) { Text("⚑ Signaler un litige") }
-            if (litige) SignalerDialog(repo, "ECHANGE", e.id) { litige = false }
+            if (litige) {
+                SignalerDialog(
+                    vm = vmDe { SignalerViewModel(repo.api) },
+                    cible = "ECHANGE",
+                    idCible = e.id,
+                    onDismiss = { litige = false },
+                    onSuccess = { litige = false }
+                )
+            }
         }
         if (e.status == "COMPLETED")
             OutlinedButton(onClick = { actions.donnerAvis(e) }, modifier = Modifier.fillMaxWidth()) { Text("⭐ Avis sur cet échange") }

@@ -34,7 +34,11 @@ data class Exchange(
     val proposedDateTime: String = "",
     val status: String = "PENDING",
     val meetingLink: String? = null,
-)
+) {
+    val hours: Int get() = durationHours
+    val scheduledAt: String get() = proposedDateTime
+    val message: String get() = description.orEmpty()
+}
 
 @Serializable
 data class ExchangeRequest(

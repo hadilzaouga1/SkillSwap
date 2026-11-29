@@ -1,7 +1,14 @@
+
 import { Routes } from '@angular/router';
 import { MainLayoutComponent } from './layout/main-layout/main-layout.component';
 
-import { authGuard, roleGuard, connexionRedirectGuard, inscriptionRedirectGuard } from './core/guards/auth.guard';
+import {
+  authGuard,
+  roleGuard,
+  connexionRedirectGuard,
+  inscriptionRedirectGuard,
+} from './core/guards/auth.guard';
+
 import { CompetenceListComponent } from './features/competences/competence-list/competence-list.component';
 import { CompetenceFormComponent } from './features/competences/competence-form/competence-form.component';
 import { MesCompetencesComponent } from './features/competences/mes-competences/mes-competences.component';
@@ -17,25 +24,46 @@ import { MesCreditsComponent } from './features/credits/mes-credits/mes-credits.
 import { AdminDashboardComponent } from './features/admin/admin-dashboard/admin-dashboard.component';
 
 export const routes: Routes = [
-  // La connexion et l'inscription sont gérées par Keycloak : ces routes redirigent vers lui.
+  // La connexion et l'inscription sont gérées par Keycloak.
   { path: 'connexion', canActivate: [connexionRedirectGuard], children: [] },
   { path: 'inscription', canActivate: [inscriptionRedirectGuard], children: [] },
+
   {
     path: '',
     component: MainLayoutComponent,
     children: [
       { path: '', redirectTo: 'competences', pathMatch: 'full' },
       { path: 'competences', component: CompetenceListComponent },
-      { path: 'competences/nouvelle', component: CompetenceFormComponent, canActivate: [authGuard] },
-      { path: 'competences/:id/modifier', component: CompetenceFormComponent, canActivate: [authGuard] },
-      { path: 'mes-competences', component: MesCompetencesComponent, canActivate: [authGuard] },
+      {
+        path: 'competences/nouvelle',
+        component: CompetenceFormComponent,
+        canActivate: [authGuard],
+      },
+      {
+        path: 'competences/:id/modifier',
+        component: CompetenceFormComponent,
+        canActivate: [authGuard],
+      },
+      {
+        path: 'mes-competences',
+        component: MesCompetencesComponent,
+        canActivate: [authGuard],
+      },
 
       { path: 'profil/moi', component: MonProfilComponent, canActivate: [authGuard] },
       { path: 'profil/:id', component: ProfilDetailComponent },
 
-      { path: 'echanges/nouveau/:skillId', component: DemandeEchangeComponent, canActivate: [authGuard] },
+      {
+        path: 'echanges/nouveau/:skillId',
+        component: DemandeEchangeComponent,
+        canActivate: [authGuard],
+      },
       { path: 'echanges', component: MesEchangesComponent, canActivate: [authGuard] },
-      { path: 'echanges/:id/seance', component: SeanceFicheComponent, canActivate: [authGuard] },
+      {
+        path: 'echanges/:id/seance',
+        component: SeanceFicheComponent,
+        canActivate: [authGuard],
+      },
       { path: 'credits', component: MesCreditsComponent, canActivate: [authGuard] },
 
       {
@@ -48,7 +76,6 @@ export const routes: Routes = [
         component: SignalementsATraiterComponent,
         canActivate: [roleGuard('MODERATEUR', 'ADMIN')],
       },
-
       {
         path: 'admin',
         component: AdminDashboardComponent,
