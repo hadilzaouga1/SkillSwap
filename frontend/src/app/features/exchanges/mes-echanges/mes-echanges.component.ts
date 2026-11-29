@@ -3,7 +3,11 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable, forkJoin } from 'rxjs';
+import { NotificationService } from '../../../core/services/notification.service';
+import { AvisEchangeComponent } from '../../../shared/avis-echange/avis-echange.component';
 import { ExchangeService } from '../../../core/services/exchange.service';
+import { SeanceService } from '../../../core/services/seance.service';
+import { ResumeSeance } from '../../../core/models/seance.model';
 import { UtilisateurService } from '../../../core/services/utilisateur.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Exchange, ExchangeStatus, STATUT_LIBELLES } from '../../../core/models/exchange.model';
@@ -20,7 +24,7 @@ type Onglet = 'recues' | 'envoyees';
 @Component({
   selector: 'app-mes-echanges',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, AvisEchangeComponent],
   templateUrl: './mes-echanges.component.html',
   styleUrl: './mes-echanges.component.scss'
 })
@@ -31,6 +35,9 @@ export class MesEchangesComponent implements OnInit {
 
   /** Noms des étudiants par id (récupérés auprès de l'identity-service). */
   noms: Record<number, string> = {};
+
+  /** Avancement de la fiche de séance de chaque échange (session-service). */
+  resumes: Record<number, ResumeSeance> = {};
 
   loading = true;
   erreur = '';
@@ -46,6 +53,8 @@ export class MesEchangesComponent implements OnInit {
   constructor(
     private exchangeService: ExchangeService,
     private utilisateurService: UtilisateurService,
+    private seanceService: SeanceService,
+    private notifications: NotificationService,
     private route: ActivatedRoute,
     public auth: AuthService
   ) {}
@@ -81,6 +90,11 @@ export class MesEchangesComponent implements OnInit {
         this.envoyees = envoyees;
         this.loading = false;
         this.chargerNoms([...recues, ...envoyees]);
+        const ids = [...recues, ...envoyees].map((x) => x.id);
+        if (ids.length) {
+          // Facultatif : si le session-service est arrêté, la liste reste utilisable
+          this.seanceService.resumes(ids).subscribe({ next: (r) => (this.resumes = r), error: () => {} });
+        }
       },
       error: (err) => {
         this.erreur = messageErreur(err);
@@ -197,6 +211,7 @@ export class MesEchangesComponent implements OnInit {
         this.recues = this.recues.map((x) => (x.id === maj.id ? maj : x));
         this.envoyees = this.envoyees.map((x) => (x.id === maj.id ? maj : x));
         this.succes = messageSucces;
+        this.notifications.signaler(maj.id); // notifie l'autre participant (cloche)
         this.enCours = null;
       },
       error: (err) => {

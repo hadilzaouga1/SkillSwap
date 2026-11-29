@@ -39,7 +39,6 @@ class AuthManager(private val ctx: Context) {
     /** register=true -> page d'inscription ; resetPassword=true -> page mot de passe oublié ;
      *  sinon page de connexion classique. */
     fun authIntent(register: Boolean, resetPassword: Boolean = false): Intent {
-        // ✅ On choisit le bon endpoint selon le cas, sans toucher au login/register existant
         val endpoint = when {
             register -> "$base/registrations"
             resetPassword -> "$base/forgot-credentials"

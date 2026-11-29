@@ -1,28 +1,21 @@
-import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { catchError, throwError } from 'rxjs';
-import { AuthService } from '../services/auth.service';
+import { from, switchMap } from 'rxjs';
+import { API_URLS } from '../config/api.config';
+import { KeycloakService } from '../services/keycloak.service';
 
-/**
- * Intercepteur HTTP appliqué à CHAQUE requête vers l'API :
- *  1. ajoute "Authorization: Bearer <token>" si la personne est connectée ;
- *  2. si l'API répond 401 (token expiré ou invalide) : déconnecte et renvoie vers la connexion.
- *     (sauf pour les routes /auth/, où un 401 signifie simplement "mauvais mot de passe").
- */
+
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const auth = inject(AuthService);
-  const token = auth.token;
+  const keycloak = inject(KeycloakService);
 
-  const requete = token
-    ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
-    : req;
+  if (!req.url.startsWith(API_URLS.gateway) || !keycloak.authentifie) {
+    return next(req);
+  }
 
-  return next(requete).pipe(
-    catchError((err: HttpErrorResponse) => {
-      if (err.status === 401 && !req.url.includes('/auth/')) {
-        auth.deconnexion();
-      }
-      return throwError(() => err);
+  return from(keycloak.assurerTokenValide()).pipe(
+    switchMap(() => {
+      const token = keycloak.token;
+      return next(token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req);
     })
   );
 };

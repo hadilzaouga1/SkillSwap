@@ -38,11 +38,14 @@ export class CompetencesAValiderComponent implements OnInit {
   }
 
   valider(c: Competence): void {
-    this.moderationService.valider(c.id).subscribe({
-      next: () => this.retirer(c, 'validée : elle est maintenant visible dans le catalogue.'),
-      error: (err) => (this.erreur = messageErreur(err))
-    });
-  }
+  this.moderationService.valider(c.id).subscribe({
+    next: () => {
+      this.competences = this.competences.filter(x => x.id !== c.id);
+      this.succes = `« ${c.titre} » a été validée.`;
+    },
+    error: (err) => (this.erreur = messageErreur(err))
+  });
+}
 
   refuser(c: Competence): void {
     this.moderationService.refuser(c.id).subscribe({

@@ -1,5 +1,10 @@
 package com.skillswap.exchange_service.service;
 
+import com.skillswap.exchange_service.client.CreditAvailabilityDto;
+import com.skillswap.exchange_service.client.CreditClient;
+import com.skillswap.exchange_service.client.HoldRequest;
+import com.skillswap.exchange_service.client.NotificationClient;
+import com.skillswap.exchange_service.client.ReminderRequest;
 import com.skillswap.exchange_service.client.SkillClient;
 import com.skillswap.exchange_service.client.SkillDto;
 import com.skillswap.exchange_service.dto.ExchangeRequest;
@@ -8,12 +13,16 @@ import com.skillswap.exchange_service.dto.ProposeTimeRequest;
 import com.skillswap.exchange_service.entity.Exchange;
 import com.skillswap.exchange_service.enums.ExchangeStatus;
 import com.skillswap.exchange_service.exception.ApiException;
+import com.skillswap.exchange_service.kafka.ExchangeEventProducer;
 import com.skillswap.exchange_service.repository.ExchangeRepository;
 import feign.FeignException;
 import org.springframework.http.HttpStatus;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 
@@ -22,7 +31,6 @@ import static com.skillswap.exchange_service.enums.ExchangeStatus.*;
 @Service
 public class ExchangeService {
 
-    // Statuts pour lesquels une demande est considérée "en cours" (anti-doublon)
     private static final List<ExchangeStatus> ACTIVE_STATUSES =
             List.of(PENDING, TIME_PROPOSED, ACCEPTED, AWAITING_CONFIRMATION);
 
@@ -30,16 +38,26 @@ public class ExchangeService {
 
     private final ExchangeRepository exchangeRepository;
     private final SkillClient skillClient;
+    private final CreditClient creditClient;
+    private final NotificationClient notificationClient;
+    private final ExchangeEventProducer exchangeEventProducer;
 
-    public ExchangeService(ExchangeRepository exchangeRepository, SkillClient skillClient) {
+    public ExchangeService(ExchangeRepository exchangeRepository,
+                           SkillClient skillClient,
+                           CreditClient creditClient,
+                           NotificationClient notificationClient,
+                           ExchangeEventProducer exchangeEventProducer) {
         this.exchangeRepository = exchangeRepository;
         this.skillClient = skillClient;
+        this.creditClient = creditClient;
+        this.notificationClient = notificationClient;
+        this.exchangeEventProducer = exchangeEventProducer;
     }
 
     // ------------------------------------------------------------------ création
 
-    // Volontairement sans @Transactional : l'appel HTTP vers skill-service ne doit pas
-    // garder une connexion SQL ouverte. Le save() a sa propre transaction.
+    // Volontairement sans @Transactional : les appels HTTP vers skill-service et credit-service
+    // ne doivent pas garder une connexion SQL ouverte. Le save() a sa propre transaction.
     public ExchangeResponse create(ExchangeRequest request, Long requesterId) {
         SkillDto skill = fetchSkill(request.skillId());
 
@@ -60,9 +78,12 @@ public class ExchangeService {
                     "Vous avez déjà une demande en cours pour cette compétence");
         }
 
+        // Vérification préalable (optionnelle mais évite un appel HTTP inutile si solde vide)
+        requireEnoughCredits(requesterId, request.durationHours());
+
         Exchange e = new Exchange();
         e.setRequesterId(requesterId);
-        e.setProviderId(skill.etudiantId());          // déduit de la compétence, jamais de la requête
+        e.setProviderId(skill.etudiantId());
         e.setSkillId(skill.id());
         e.setSkillTitle(truncate(skill.titre(), 255));
         e.setDescription(request.description());
@@ -70,7 +91,25 @@ public class ExchangeService {
         e.setProposedDateTime(request.proposedDateTime());
         e.setStatus(PENDING);
 
-        return ExchangeResponse.from(exchangeRepository.save(e));
+        // 1. On sauvegarde l'échange en base pour générer son ID
+        Exchange saved = exchangeRepository.saveAndFlush(e);
+
+        // 2. ON BLOQUE LES CRÉDITS IMMÉDIATEMENT
+        try {
+            creditClient.reserve(new HoldRequest(
+                    saved.getId(), saved.getRequesterId(), saved.getProviderId(), saved.getDurationHours()));
+        } catch (FeignException.Conflict ex) {
+            // Si les crédits ont été dépensés entre-temps, on annule la demande
+            exchangeRepository.delete(saved);
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "Le demandeur n'a plus assez de crédits disponibles pour cet échange");
+        } catch (FeignException ex) {
+            exchangeRepository.delete(saved);
+            throw creditServiceUnavailable();
+        }
+
+        exchangeEventProducer.publishStatusChanged(saved);
+        return ExchangeResponse.from(saved);
     }
 
     // -------------------------------------------------------------- consultation
@@ -84,37 +123,41 @@ public class ExchangeService {
         return ExchangeResponse.from(e);
     }
 
-    @Transactional(readOnly = true)
-    public List<ExchangeResponse> myRequests(Long userId) {
-        return exchangeRepository.findByRequesterIdOrderByCreatedAtDesc(userId)
-                .stream().map(ExchangeResponse::from).toList();
-    }
+@Transactional(readOnly = true)
+public List<ExchangeResponse> myRequests(Long userId) {
+    return exchangeRepository.findByRequesterIdOrderByCreatedAtDesc(userId)
+            .stream().map(ExchangeResponse::from).toList();
+}
 
-    @Transactional(readOnly = true)
-    public List<ExchangeResponse> received(Long userId) {
-        return exchangeRepository.findByProviderIdOrderByCreatedAtDesc(userId)
-                .stream().map(ExchangeResponse::from).toList();
-    }
-
+@Transactional(readOnly = true)
+public List<ExchangeResponse> received(Long userId) {
+    return exchangeRepository.findByProviderIdOrderByCreatedAtDesc(userId)
+            .stream().map(ExchangeResponse::from).toList();
+}
     // ------------------------------------------------------------------ workflow
 
-    @Transactional
     public ExchangeResponse accept(Long id, Long userId) {
         Exchange e = load(id);
         requireProvider(e, userId, "Seul le prestataire peut accepter cette demande");
         requireStatus(e, "accepter", PENDING);
+
         e.setStatus(ACCEPTED);
-        // TODO (credit-service) : réserver les crédits du demandeur à l'acceptation
-        return save(e);
+        if (e.getMeetingLink() == null || e.getMeetingLink().isBlank()) {
+            e.setMeetingLink("https://meet.jit.si/SkillSwap-Exchange-" + e.getId() + "-" + java.util.UUID.randomUUID().toString().substring(0, 6));
+        }
+        return saveAndPublish(e);
     }
 
-    @Transactional
     public ExchangeResponse reject(Long id, Long userId) {
         Exchange e = load(id);
         requireProvider(e, userId, "Seul le prestataire peut refuser cette demande");
         requireStatus(e, "refuser", PENDING);
+
+        // ON LIBÈRE LES CRÉDITS BLOQUÉS
+        releaseCredits(e.getId());
+
         e.setStatus(REJECTED);
-        return save(e);
+        return saveAndPublish(e);
     }
 
     @Transactional
@@ -124,51 +167,115 @@ public class ExchangeService {
         requireStatus(e, "proposer un autre créneau", PENDING);
         e.setProposedDateTime(request.proposedDateTime());
         e.setStatus(TIME_PROPOSED);
-        return save(e);
+        return saveAndPublish(e);
     }
 
-    // Le demandeur accepte le nouveau créneau proposé par le prestataire
-    @Transactional
     public ExchangeResponse acceptProposal(Long id, Long userId) {
         Exchange e = load(id);
         requireRequester(e, userId, "Seul le demandeur peut accepter le nouveau créneau");
         requireStatus(e, "accepter le nouveau créneau", TIME_PROPOSED);
+
         e.setStatus(ACCEPTED);
-        // TODO (credit-service) : réserver les crédits du demandeur à l'acceptation
-        return save(e);
+        if (e.getMeetingLink() == null || e.getMeetingLink().isBlank()) {
+            e.setMeetingLink("https://meet.jit.si/SkillSwap-Exchange-" + e.getId() + "-" + java.util.UUID.randomUUID().toString().substring(0, 6));
+        }
+        return saveAndPublish(e);
     }
 
-    @Transactional
     public ExchangeResponse cancel(Long id, Long userId) {
         Exchange e = load(id);
         if (!isParticipant(e, userId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Seuls les participants peuvent annuler cet échange");
         }
         requireStatus(e, "annuler", PENDING, TIME_PROPOSED, ACCEPTED);
+
+        // Comme les crédits sont bloqués dès PENDING, on les libère dans TOUS les cas d'annulation
+        releaseCredits(e.getId());
+
         e.setStatus(CANCELLED);
-        // TODO (credit-service) : libérer les crédits réservés si l'échange était ACCEPTED
-        return save(e);
+        return saveAndPublish(e);
     }
 
-    // Le prestataire déclare la séance terminée
     @Transactional
     public ExchangeResponse complete(Long id, Long userId) {
         Exchange e = load(id);
         requireProvider(e, userId, "Seul le prestataire peut déclarer la séance terminée");
         requireStatus(e, "déclarer la séance terminée", ACCEPTED);
         e.setStatus(AWAITING_CONFIRMATION);
-        return save(e);
+        return saveAndPublish(e);
     }
 
-    // Le demandeur confirme que la séance a bien eu lieu
-    @Transactional
     public ExchangeResponse confirm(Long id, Long userId) {
         Exchange e = load(id);
         requireRequester(e, userId, "Seul le demandeur peut confirmer la réalisation");
         requireStatus(e, "confirmer", AWAITING_CONFIRMATION);
+
+        transferCredits(e.getId());
         e.setStatus(COMPLETED);
-        // TODO (credit-service) : déclencher le transfert des crédits vers le prestataire
-        return save(e);
+        return saveAndPublish(e);
+    }
+
+    // Planificateur qui tourne toutes les minutes
+    @Scheduled(fixedRate = 60000)
+    public void envoyerRappelsReunion() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime in10Mins = now.plusMinutes(10);
+
+        // On cherche les échanges ACCEPTED qui commencent entre maintenant et dans 10 minutes
+        List<Exchange> upcoming = exchangeRepository.findByStatusAndReminderSentFalseAndProposedDateTimeBetween(
+                ACCEPTED, now, in10Mins);
+
+        for (Exchange e : upcoming) {
+            try {
+                notificationClient.envoyerRappel(new ReminderRequest(
+                        e.getId(), e.getRequesterId(), e.getProviderId(), e.getSkillTitle(), e.getMeetingLink()
+                ));
+                e.setReminderSent(true);
+                exchangeRepository.save(e);
+                System.out.println("✅ Rappel envoyé pour l'échange " + e.getId());
+            } catch (Exception ex) {
+                System.err.println("❌ Erreur d'envoi de rappel pour l'échange " + e.getId() + " : " + ex.getMessage());
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ crédits (credit-service)
+
+    private void requireEnoughCredits(Long userId, Integer needed) {
+        CreditAvailabilityDto availability;
+        try {
+            availability = creditClient.getAvailability(userId);
+        } catch (FeignException ex) {
+            throw creditServiceUnavailable();
+        }
+        if (availability.available() < needed) {
+            throw new ApiException(HttpStatus.CONFLICT, "Solde insuffisant : " + availability.available()
+                    + " crédit(s) disponible(s), " + needed + " nécessaire(s)");
+        }
+    }
+
+    private void releaseCredits(Long exchangeId) {
+        try {
+            creditClient.release(exchangeId);
+        } catch (FeignException ex) {
+            throw creditServiceUnavailable();
+        }
+    }
+
+    private void transferCredits(Long exchangeId) {
+        try {
+            creditClient.transfer(exchangeId);
+        } catch (FeignException.NotFound ex) {
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "Aucun crédit n'a été bloqué pour cet échange : transfert impossible");
+        } catch (FeignException ex) {
+            throw creditServiceUnavailable();
+        }
+    }
+
+    private ApiException creditServiceUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                "credit-service est indisponible, veuillez réessayer plus tard");
     }
 
     // ------------------------------------------------------------------- helpers
@@ -189,9 +296,19 @@ public class ExchangeService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Échange introuvable"));
     }
 
-    // saveAndFlush : applique @PreUpdate et le contrôle de version avant de construire la réponse
-    private ExchangeResponse save(Exchange e) {
-        return ExchangeResponse.from(exchangeRepository.saveAndFlush(e));
+    private ExchangeResponse saveAndPublish(Exchange e) {
+        Exchange saved = saveEntity(e);
+        exchangeEventProducer.publishStatusChanged(saved);
+        return ExchangeResponse.from(saved);
+    }
+
+    private Exchange saveEntity(Exchange e) {
+        try {
+            return exchangeRepository.saveAndFlush(e);
+        } catch (ObjectOptimisticLockingFailureException ex) {
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "Cet échange vient d'être modifié par une autre action, rechargez la page");
+        }
     }
 
     private boolean isParticipant(Exchange e, Long userId) {

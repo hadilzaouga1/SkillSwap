@@ -6,11 +6,15 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.skillswap.mobile.data.Repository
+import com.skillswap.mobile.ui.ecransSkillSwap
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,20 +30,33 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun SkillSwapApp(vm: AppViewModel = viewModel()) {
     val nav = rememberNavController()
+    val ctx = LocalContext.current
+
+    // Initialisation du Repository avec l'AuthManager
+    val repo = remember(vm) {
+        Repository(ctx.applicationContext, { vm.auth.freshAccessToken() }, { rolesRealm(vm.auth) })
+    }
+
     val start = if (vm.loggedIn) "home" else "login"
+
     LaunchedEffect(vm.loggedIn) {
         val route = nav.currentDestination?.route
         if (vm.loggedIn) {
-            vm.loadSkills()
             if (route == "login") nav.navigate("home") { popUpTo("login") { inclusive = true } }
         } else if (route != null && route != "login") {
             nav.navigate("login") { popUpTo(0) }
         }
     }
+
     NavHost(nav, startDestination = start) {
         composable("login") { LoginScreen(vm) }
-        composable("home") { HomeScreen(vm, onDetail = { nav.navigate("detail") }) }
-        composable("detail") { DetailScreen(vm, onBack = { nav.popBackStack() }, onRequest = { nav.navigate("form") }) }
-        composable("form") { SeanceFormScreen(vm, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack("home", false) }) }
+        // Tous les écrans avancés gérés par votre Navigation.kt
+        ecransSkillSwap(nav, repo, deconnexion = { vm.logout() })
     }
+}
+
+/** Rôles Keycloak (realm_access.roles) du jeton courant. */
+private fun rolesRealm(auth: AuthManager): Set<String> {
+    val arr = auth.claims()?.optJSONObject("realm_access")?.optJSONArray("roles") ?: return emptySet()
+    return (0 until arr.length()).map { arr.getString(it) }.toSet()
 }
