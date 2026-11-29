@@ -27,12 +27,13 @@ import com.skillswap.mobile.ui.screens.*
 import com.skillswap.mobile.vm.CreditsViewModel
 import com.skillswap.mobile.vm.MesCompetencesViewModel
 import com.skillswap.mobile.vm.ModerationViewModel
+import com.skillswap.mobile.vm.PublicationViewModel // ✅ IMPORT AJOUTÉ ICI
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
  * Écrans de l'application une fois l'étudiant connecté (la connexion elle-même est gérée par AuthManager).
- * Routes : home, skill/{id}, seance/{id}, avis/{id}/{titre}, assistant, credits, mescompetences, moderation.
+ * Routes : home, skill/{id}, seance/{id}, avis/{id}/{titre}, assistant, credits, mescompetences, moderation, publication.
  */
 fun NavGraphBuilder.ecransSkillSwap(nav: NavHostController, repo: Repository, deconnexion: () -> Unit) {
     val retour: () -> Unit = { nav.popBackStack() }
@@ -58,6 +59,11 @@ fun NavGraphBuilder.ecransSkillSwap(nav: NavHostController, repo: Repository, de
     composable("credits") { CreditsScreen(vmDe { CreditsViewModel(repo.api) }, retour) }
     composable("mescompetences") { MesCompetencesScreen(vmDe { MesCompetencesViewModel(repo.api) }, retour) }
     composable("moderation") { ModerationScreen(vmDe { ModerationViewModel(repo.api) }, retour) }
+
+    composable("publication") {
+        PublicationScreen(vmDe { PublicationViewModel(repo) }, onRetour = retour, onPublie = { nav.popBackStack() })
+    }
+
 }
 
 @Composable
@@ -102,6 +108,7 @@ private fun Accueil(nav: NavHostController, repo: Repository, deconnexion: () ->
         ouvrirCredits = { nav.navigate("credits") },
         ouvrirMesCompetences = { nav.navigate("mescompetences") },
         ouvrirModeration = { nav.navigate("moderation") },
+        ouvrirPublication = { nav.navigate("publication") }, // ✅ ACTION AJOUTÉE
         deconnexion = deconnexion,
     )
     HomeScreen(repo, actions, refresh)
