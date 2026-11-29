@@ -2,9 +2,11 @@
 import express from 'express';
 import morgan from 'morgan';
 import { z } from 'zod';
+
 import {
   ApiError,
   authentifier,
+  exigerModerateur,
   lireId,
   valider,
   creerClientEchanges,
@@ -13,56 +15,89 @@ import {
 } from './core.js';
 
 const avisSchema = z.object({
-  rating: z.number().int('La note doit être un entier')
+  rating: z.number()
+      .int('La note doit être un entier')
       .min(1, 'Note minimale : 1')
       .max(5, 'Note maximale : 5'),
-  comment: z.string().trim().max(500, '500 caractères maximum')
+
+  comment: z.string()
+      .trim()
+      .max(500, '500 caractères maximum')
       .nullish()
       .transform((v) => v || null),
 });
 
-// ---------------------------------------------------------------------
-// SIGNALements
-// ---------------------------------------------------------------------
-
+// Compatibilité avec Android et Angular
 const signalementSchema = z.object({
-  targetType: z.enum(['COMPETENCE', 'ECHANGE']),
-  targetId: z.number().int().positive(),
-  reason: z.enum([
-    'INAPPROPRIE',
+  targetType: z.enum([
+    'COMPETENCE',
+    'ECHANGE',
+    'SKILL',
+    'USER',
+    'EXCHANGE',
+    'REVIEW'
+  ]).default('SKILL'),
+
+  targetId: z.coerce.number()
+      .int()
+      .positive('Identifiant cible requis'),
+
+  targetLabel: z.string()
+      .trim()
+      .max(200)
+      .nullish()
+      .transform((v) => v || null),
+
+  reportType: z.enum([
     'SPAM',
-    'FRAUDE',
-    'HARCELEMENT',
-    'AUTRE',
-    'LITIGE'
-  ]),
-  details: z.string().trim().max(1000, '1000 caractères maximum')
+    'INAPPROPRIATE',
+    'NO_SHOW',
+    'MISLEADING',
+    'OTHER'
+  ]).default('INAPPROPRIATE'),
+
+  reason: z.string()
+      .trim()
+      .min(1, 'Le motif est obligatoire')
+      .max(300, '300 caractères maximum'),
+
+  details: z.string()
+      .trim()
+      .max(1500, '1500 caractères maximum')
       .nullish()
       .transform((v) => v || null),
 });
 
-const decisionSchema = z.object({
-  decision: z.string().trim().min(1, 'La décision est obligatoire').max(50),
-  note: z.string().trim().max(1000, '1000 caractères maximum')
+const traiterSignalementSchema = z.object({
+  status: z.enum([
+    'RESOLVED_WARNED',
+    'RESOLVED_ACTION',
+    'DISMISSED'
+  ]),
+
+  moderatorNote: z.string()
+      .trim()
+      .max(600, '600 caractères maximum')
       .nullish()
       .transform((v) => v || null),
 });
-function vueSignalement(r) {
-  return {
-    id: r.id,
-    reporterId: r.reporter_id,
-    targetType: r.target_type,
-    targetId: r.target_id,
-    reason: r.reason,
-    details: r.details,
-    status: r.status,
-    handledBy: r.handled_by,
-    decisionNote: r.moderator_note,
-    createdAt: r.created_at,
-  };
-}
+
+// Ancien format de traitement conservé pour compatibilité
+const decisionSchema = z.object({
+  decision: z.string()
+      .trim()
+      .min(1, 'La décision est obligatoire')
+      .max(50),
+
+  note: z.string()
+      .trim()
+      .max(600, '600 caractères maximum')
+      .nullish()
+      .transform((v) => v || null),
+});
 
 export async function migrer(db) {
+
   // Table Reviews
   if (!(await db.schema.hasTable('reviews'))) {
     await db.schema.createTable('reviews', (t) => {
@@ -74,34 +109,54 @@ export async function migrer(db) {
       t.string('comment', 500).nullable();
       t.string('skill_title', 160).nullable();
       t.timestamp('created_at').defaultTo(db.fn.now());
+
       t.unique(['exchange_id', 'reviewer_id']);
     });
   }
 
-  // Table Reports (signalements)
+  // Table Reports
   if (!(await db.schema.hasTable('reports'))) {
     await db.schema.createTable('reports', (t) => {
       t.increments('id');
       t.integer('reporter_id').notNullable().index();
-      t.string('target_type', 30).notNullable();
-      t.integer('target_id').notNullable();
-      t.string('reason', 50).notNullable();
-      t.text('details').nullable();
-      t.string('status', 30).notNullable().defaultTo('OPEN');
+
+      t.string('target_type', 24).notNullable();
+      t.integer('target_id').notNullable().index();
+      t.string('target_label', 200).nullable();
+
+      t.string('report_type', 32).notNullable();
+      t.string('reason', 300).notNullable();
+      t.string('details', 1500).nullable();
+
+      t.string('status', 24).notNullable().defaultTo('PENDING').index();
+
       t.integer('handled_by').nullable();
-      t.text('decision_note').nullable();
+      t.string('moderator_note', 600).nullable();
+
       t.timestamp('created_at').defaultTo(db.fn.now());
+      t.timestamp('handled_at').nullable();
     });
   }
 }
 
+// ============================================================
+// BADGE DE REPUTATION
+// ============================================================
+
 export function badge(moyenne, nb) {
+
   if (nb >= 3 && moyenne >= 4.5) {
-    return { code: 'EXPERT', label: 'Expert fiable' };
+    return {
+      code: 'EXPERT',
+      label: 'Expert fiable'
+    };
   }
 
   if (nb >= 1 && moyenne >= 4) {
-    return { code: 'WELL_RATED', label: 'Bien noté' };
+    return {
+      code: 'WELL_RATED',
+      label: 'Bien noté'
+    };
   }
 
   return null;
@@ -112,22 +167,27 @@ export function creerApp({
                            fetchExchange = creerClientEchanges(),
                            journal = true
                          } = {}) {
+
   const app = express();
 
   app.disable('x-powered-by');
 
-  if (journal) app.use(morgan('tiny'));
+  if (journal) {
+    app.use(morgan('tiny'));
+  }
 
   app.use(express.json({ limit: '50kb' }));
 
-  app.get('/health', (_q, res) =>
-      res.json({ status: 'UP', service: 'trust-service' })
-  );
+  // Health check
+  app.get('/health', (_q, res) => {
+    res.json({
+      status: 'UP',
+      service: 'trust-service'
+    });
+  });
 
-  // Authentification pour les reviews
+  // Authentification des routes
   app.use('/api/reviews', authentifier);
-
-  // Authentification pour les reports
   app.use('/api/reports', authentifier);
 
   const vue = (r) => ({
@@ -141,8 +201,28 @@ export function creerApp({
     createdAt: r.created_at
   });
 
+  const vueSignalement = (r) => ({
+    id: r.id,
+    reporterId: r.reporter_id,
+    targetType: r.target_type,
+    targetId: r.target_id,
+    targetLabel: r.target_label,
+    reportType: r.report_type,
+    reason: r.reason,
+    details: r.details,
+    status: r.status,
+    handledBy: r.handled_by,
+    moderatorNote: r.moderator_note,
+    decisionNote: r.moderator_note,
+    createdAt: r.created_at,
+    handledAt: r.handled_at
+  });
+
   async function reputation(userId) {
-    const l = await db('reviews').where({ reviewee_id: userId });
+
+    const l = await db('reviews')
+        .where({ reviewee_id: userId });
+
     const nb = l.length;
 
     const moyenne = nb
@@ -151,7 +231,13 @@ export function creerApp({
     ) / 10
         : 0;
 
-    const repartition = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    const repartition = {
+      1: 0,
+      2: 0,
+      3: 0,
+      4: 0,
+      5: 0
+    };
 
     l.forEach((r) => {
       repartition[r.rating] += 1;
@@ -167,11 +253,21 @@ export function creerApp({
     };
   }
 
+  // Ajouter un avis après un échange terminé
   app.post('/api/reviews/exchange/:exchangeId', async (req, res) => {
-    const id = lireId(req.params.exchangeId, "Identifiant d'échange");
+
+    const id = lireId(
+        req.params.exchangeId,
+        "Identifiant d'échange"
+    );
+
     const d = valider(avisSchema, req.body);
 
-    const e = await echangeDuParticipant(fetchExchange, id, req.user);
+    const e = await echangeDuParticipant(
+        fetchExchange,
+        id,
+        req.user
+    );
 
     if (e.status !== 'COMPLETED') {
       throw new ApiError(
@@ -180,12 +276,12 @@ export function creerApp({
       );
     }
 
-    const cible =
-        e.providerId === req.user.id
-            ? e.requesterId
-            : e.providerId;
+    const cible = e.providerId === req.user.id
+        ? e.requesterId
+        : e.providerId;
 
     try {
+
       await db('reviews').insert({
         exchange_id: id,
         reviewer_id: req.user.id,
@@ -194,7 +290,9 @@ export function creerApp({
         comment: d.comment,
         skill_title: e.skillTitle ?? null
       });
+
     } catch (err) {
+
       if (/unique/i.test(String(err.message))) {
         throw new ApiError(
             409,
@@ -206,24 +304,42 @@ export function creerApp({
     }
 
     const r = await db('reviews')
-        .where({ exchange_id: id, reviewer_id: req.user.id })
+        .where({
+          exchange_id: id,
+          reviewer_id: req.user.id
+        })
         .first();
 
     res.status(201).json(vue(r));
   });
 
+  // Consulter les avis d'un échange
   app.get('/api/reviews/exchange/:exchangeId', async (req, res) => {
-    const id = lireId(req.params.exchangeId, "Identifiant d'échange");
 
-    const e = await echangeDuParticipant(fetchExchange, id, req.user);
+    const id = lireId(
+        req.params.exchangeId,
+        "Identifiant d'échange"
+    );
+
+    const e = await echangeDuParticipant(
+        fetchExchange,
+        id,
+        req.user
+    );
 
     const mine = await db('reviews')
-        .where({ exchange_id: id, reviewer_id: req.user.id })
+        .where({
+          exchange_id: id,
+          reviewer_id: req.user.id
+        })
         .first();
 
     const theirs = mine
         ? await db('reviews')
-            .where({ exchange_id: id, reviewee_id: req.user.id })
+            .where({
+              exchange_id: id,
+              reviewee_id: req.user.id
+            })
             .first()
         : null;
 
@@ -235,8 +351,13 @@ export function creerApp({
     });
   });
 
+  // Consulter la réputation d'un utilisateur
   app.get('/api/reviews/user/:userId', async (req, res) => {
-    const uid = lireId(req.params.userId, "Identifiant d'étudiant");
+
+    const uid = lireId(
+        req.params.userId,
+        "Identifiant d'étudiant"
+    );
 
     const rep = await reputation(uid);
 
@@ -244,6 +365,7 @@ export function creerApp({
 
     res.json({
       ...resume,
+
       reviews: rows
           .sort((a, b) => b.id - a.id)
           .slice(0, 20)
@@ -254,7 +376,9 @@ export function creerApp({
     });
   });
 
+  // Résumé des réputations de plusieurs utilisateurs
   app.get('/api/reviews/summary', async (req, res) => {
+
     const ids = String(req.query.userIds ?? '')
         .split(',')
         .map(Number)
@@ -264,7 +388,12 @@ export function creerApp({
     const out = {};
 
     for (const uid of ids) {
-      const { rows, distribution, ...resume } = await reputation(uid);
+
+      const {
+        rows,
+        distribution,
+        ...resume
+      } = await reputation(uid);
 
       out[uid] = {
         average: resume.average,
@@ -276,38 +405,50 @@ export function creerApp({
     res.json(out);
   });
 
-  // POST : créer un signalement depuis Android
+  // Créer un signalement
   app.post('/api/reports', async (req, res) => {
+
     const d = valider(signalementSchema, req.body);
 
-    if (d.reason === 'LITIGE' && d.targetType !== 'ECHANGE') {
-      throw new ApiError(400, 'Le motif LITIGE est réservé aux échanges');
-    }
+    const [insertedId] = await db('reports').insert({
 
-    const [id] = await db('reports').insert({
       reporter_id: req.user.id,
+
       target_type: d.targetType,
       target_id: d.targetId,
-      report_type: d.targetType,
+      target_label: d.targetLabel,
+
+      report_type: d.reportType,
       reason: d.reason,
       details: d.details,
-      status: 'OPEN'
+
+      status: 'PENDING'
     });
 
-    const r = await db('reports').where({ id }).first();
+    const id = typeof insertedId === 'object'
+        ? insertedId.id
+        : insertedId;
 
-    res.status(201).json(vueSignalement(r));
+    const row = await db('reports')
+        .where({ id })
+        .first();
+
+    res.status(201).json(vueSignalement(row));
   });
 
+  // Consulter les signalements : modérateur uniquement
+  app.get('/api/reports', exigerModerateur, async (req, res) => {
 
-  // GET : récupérer les signalements (Angular)
-  app.get('/api/reports', async (req, res) => {
-    const statut = String(req.query.status ?? 'OPEN');
+    const status = String(req.query.status || '')
+        .trim()
+        .toUpperCase();
 
-    let query = db('reports').orderBy('id', 'desc');
+    const query = db('reports')
+        .orderBy('id', 'desc')
+        .limit(100);
 
-    if (statut !== 'ALL') {
-      query = query.where({ status: statut });
+    if (status && status !== 'ALL') {
+      query.where({ status });
     }
 
     const rows = await query;
@@ -315,38 +456,116 @@ export function creerApp({
     res.json(rows.map(vueSignalement));
   });
 
-  // PATCH : traiter un signalement depuis Angular
-  app.patch('/api/reports/:id/resolve', async (req, res) => {
-    const id = lireId(req.params.id, 'Identifiant du signalement');
+  // Traiter un signalement : nouvelle route
+  app.patch('/api/reports/:id/handle', exigerModerateur, async (req, res) => {
 
-    const d = valider(decisionSchema, req.body);
+    const id = lireId(
+        req.params.id,
+        'Identifiant du signalement'
+    );
 
-    const r = await db('reports').where({ id }).first();
+    const d = valider(
+        traiterSignalementSchema,
+        req.body
+    );
 
-    if (!r) {
-      throw new ApiError(404, 'Signalement introuvable');
+    const existing = await db('reports')
+        .where({ id })
+        .first();
+
+    if (!existing) {
+      throw new ApiError(
+          404,
+          'Signalement introuvable'
+      );
     }
 
-    if (r.status !== 'OPEN' && r.status !== 'PENDING') {
-      throw new ApiError(409, 'Ce signalement a déjà été traité');
+    if (
+        existing.status !== 'PENDING' &&
+        existing.status !== 'OPEN'
+    ) {
+      throw new ApiError(
+          409,
+          'Ce signalement a déjà été traité'
+      );
     }
 
     await db('reports')
         .where({ id })
         .update({
-          status: d.decision,
+          status: d.status,
+          handled_by: req.user.id,
+          moderator_note: d.moderatorNote,
+          handled_at: db.fn.now()
+        });
+
+    const updated = await db('reports')
+        .where({ id })
+        .first();
+
+    res.json(vueSignalement(updated));
+  });
+
+  // Ancienne route conservée pour compatibilité
+  app.patch('/api/reports/:id/resolve', exigerModerateur, async (req, res) => {
+
+    const id = lireId(
+        req.params.id,
+        'Identifiant du signalement'
+    );
+
+    const d = valider(decisionSchema, req.body);
+
+    const existing = await db('reports')
+        .where({ id })
+        .first();
+
+    if (!existing) {
+      throw new ApiError(
+          404,
+          'Signalement introuvable'
+      );
+    }
+
+    if (
+        existing.status !== 'PENDING' &&
+        existing.status !== 'OPEN'
+    ) {
+      throw new ApiError(
+          409,
+          'Ce signalement a déjà été traité'
+      );
+    }
+
+    const decision = d.decision.trim().toUpperCase();
+
+    const status = [
+      'RESOLVED_WARNED',
+      'RESOLVED_ACTION',
+      'DISMISSED'
+    ].includes(decision)
+        ? decision
+        : decision.slice(0, 24);
+
+    await db('reports')
+        .where({ id })
+        .update({
+          status,
           handled_by: req.user.id,
           moderator_note: d.note,
           handled_at: db.fn.now()
         });
 
-    const updated = await db('reports').where({ id }).first();
+    const updated = await db('reports')
+        .where({ id })
+        .first();
 
     res.json(vueSignalement(updated));
   });
-  app.use((_q, _r, next) =>
-      next(new ApiError(404, 'Route introuvable'))
-  );
+  
+  app.use((_req, _res, next) => {
+    next(new ApiError(404, 'Route introuvable'));
+  });
 
   app.use(gestionErreurs);
 

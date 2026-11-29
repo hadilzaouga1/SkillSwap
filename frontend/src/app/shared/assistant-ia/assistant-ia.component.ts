@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { IaService } from '../../core/services/ia.service';
 import { AuthService } from '../../core/services/auth.service';
-import { IaMessage } from '../../core/models/ia.model';
+import { IaMessage, IaChatReponse } from '../../core/models/ia.model'; // Import de IaChatReponse ajouté
 import { messageErreur } from '../../core/utils/erreur.util';
 
 /**
@@ -83,14 +83,16 @@ export class AssistantIaComponent {
     this.messages.push({ role: 'user', content: message });
     this.enCours = true;
     this.defiler();
-    this.ia.discuter(message, historique, this.router.url).subscribe({
-      next: (r) => {
+    
+    // CORRECTION : appel de .chat() avec le contexte sous forme d'objet { page: ... }
+    this.ia.chat(message, historique, { page: this.router.url }).subscribe({
+      next: (r: IaChatReponse) => {
         this.messages.push({ role: 'assistant', content: r.reply, skills: r.skills });
         this.suggestions = r.suggestions;
         this.enCours = false;
         this.defiler();
       },
-      error: (e) => { this.erreur = messageErreur(e); this.enCours = false; }
+      error: (e: any) => { this.erreur = messageErreur(e); this.enCours = false; }
     });
   }
 

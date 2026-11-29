@@ -10,21 +10,23 @@ import { AuthService } from '../../../core/services/auth.service';
 import { Competence, FiltresCompetence, NIVEAUX } from '../../../core/models/competence.model';
 import { Categorie } from '../../../core/models/categorie.model';
 import { NiveauPipe } from '../../../shared/pipes/niveau.pipe';
+import { SignalerModalComponent } from '../../../shared/signaler-modal/signaler-modal.component';
 import { messageErreur } from '../../../core/utils/erreur.util';
-import { API_URLS } from '../../../core/config/api.config'; // <-- AJOUT
+import { API_URLS } from '../../../core/config/api.config';
 
 @Component({
   selector: 'app-competence-list',
   standalone: true,
   imports: [
-    CommonModule, 
-    FormsModule, 
-    RouterLink, 
-    NiveauPipe, 
-    LucideAngularModule 
+    CommonModule,
+    FormsModule,
+    RouterLink,
+    NiveauPipe,
+    LucideAngularModule,
+    SignalerModalComponent,
   ],
   templateUrl: './competence-list.component.html',
-  styleUrl: './competence-list.component.scss'
+  styleUrl: './competence-list.component.scss',
 })
 export class CompetenceListComponent implements OnInit {
   competences: Competence[] = [];
@@ -32,12 +34,13 @@ export class CompetenceListComponent implements OnInit {
   niveaux = NIVEAUX;
 
   readonly icons = { Search, ArrowRight };
-  readonly baseUrl = API_URLS.gateway.replace('/api', ''); // <-- AJOUT (donne http://localhost:8085)
+  readonly baseUrl = API_URLS.gateway.replace('/api', '');
 
   filtres: FiltresCompetence = { motCle: '', categorieId: null, niveau: '' };
   noms: Record<number, string> = {};
   loading = true;
   erreur = '';
+  competenceASignaler: Competence | null = null;
 
   constructor(
     private competenceService: CompetenceService,
@@ -49,7 +52,7 @@ export class CompetenceListComponent implements OnInit {
   ngOnInit(): void {
     this.categorieService.getCategories().subscribe({
       next: (data) => (this.categories = data),
-      error: (err) => (this.erreur = messageErreur(err))
+      error: (err) => (this.erreur = messageErreur(err)),
     });
     this.charger();
   }
@@ -66,7 +69,7 @@ export class CompetenceListComponent implements OnInit {
       error: (err) => {
         this.erreur = messageErreur(err);
         this.loading = false;
-      }
+      },
     });
   }
 
@@ -101,6 +104,14 @@ export class CompetenceListComponent implements OnInit {
     return id !== undefined && this.noms[id] ? this.noms[id] : 'Étudiant';
   }
 
+  ouvrirSignalement(c: Competence): void {
+    this.competenceASignaler = c;
+  }
+
+  fermerSignalement(): void {
+    this.competenceASignaler = null;
+  }
+
   private chargerNoms(): void {
     const manquants = new Set<number>();
     for (const c of this.competences) {
@@ -112,7 +123,7 @@ export class CompetenceListComponent implements OnInit {
       this.noms[id] = '…';
       this.utilisateurService.getProfilPublic(id).subscribe({
         next: (profil) => (this.noms[id] = profil.nom),
-        error: () => (this.noms[id] = 'Étudiant')
+        error: () => (this.noms[id] = 'Étudiant'),
       });
     });
   }

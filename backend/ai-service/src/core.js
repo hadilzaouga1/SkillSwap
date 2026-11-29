@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export class ApiError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
 }
 
 export function creerDb({ client = process.env.DB_CLIENT || 'better-sqlite3', fichier, nom } = {}) {
@@ -11,8 +14,10 @@ export function creerDb({ client = process.env.DB_CLIENT || 'better-sqlite3', fi
     return knex({
       client: 'mysql2',
       connection: {
-        host: process.env.DB_HOST || 'localhost', port: Number(process.env.DB_PORT || 3306),
-        user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '',
+        host: process.env.DB_HOST || 'localhost',
+        port: Number(process.env.DB_PORT || 3306),
+        user: process.env.DB_USER || 'root',
+        password: process.env.DB_PASSWORD || '',
         database: process.env.DB_NAME || nom,
       },
     });
@@ -20,7 +25,9 @@ export function creerDb({ client = process.env.DB_CLIENT || 'better-sqlite3', fi
   const f = fichier ?? `./data/${nom}.sqlite`;
   if (f !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(f)), { recursive: true });
   return knex({
-    client: 'better-sqlite3', connection: { filename: f }, useNullAsDefault: true,
+    client: 'better-sqlite3',
+    connection: { filename: f },
+    useNullAsDefault: true,
     pool: f === ':memory:' ? { min: 1, max: 1 } : undefined,
   });
 }
@@ -28,8 +35,19 @@ export function creerDb({ client = process.env.DB_CLIENT || 'better-sqlite3', fi
 export function authentifier(req, _res, next) {
   const id = Number(req.get('X-User-Id'));
   if (!Number.isInteger(id) || id <= 0) return next(new ApiError(401, 'Authentification requise'));
-  req.user = { id, role: req.get('X-User-Role') || 'ETUDIANT' };
+  req.user = { id, role: (req.get('X-User-Role') || 'ETUDIANT').toUpperCase() };
   next();
+}
+
+export function exigerRole(...rolesAutorises) {
+  const autorises = rolesAutorises.map((r) => String(r).toUpperCase());
+  return (req, _res, next) => {
+    const role = String(req?.user?.role || '').toUpperCase();
+    if (!autorises.includes(role)) {
+      return next(new ApiError(403, 'Accès réservé aux modérateurs et administrateurs'));
+    }
+    next();
+  };
 }
 
 export function lireId(valeur, nom = 'identifiant') {
@@ -41,7 +59,12 @@ export function lireId(valeur, nom = 'identifiant') {
 export function valider(schema, donnees) {
   const r = schema.safeParse(donnees ?? {});
   if (!r.success) {
-    throw new ApiError(400, r.error.issues.map((i) => (i.path.length ? `${i.path.join('.')} : ${i.message}` : i.message)).join(' · '));
+    throw new ApiError(
+      400,
+      r.error.issues
+        .map((i) => (i.path.length ? `${i.path.join('.')} : ${i.message}` : i.message))
+        .join(' · ')
+    );
   }
   return r.data;
 }
@@ -54,7 +77,9 @@ export function creerClientEchanges(baseUrl = process.env.EXCHANGE_SERVICE_URL |
         headers: { 'X-User-Id': String(user.id), 'X-User-Role': user.role, Accept: 'application/json' },
         signal: AbortSignal.timeout(4000),
       });
-    } catch { return null; }
+    } catch {
+      return null;
+    }
     if (r.status === 404) throw new ApiError(404, 'Échange introuvable');
     if (r.status === 403) throw new ApiError(403, 'Vous ne participez pas à cet échange');
     if (!r.ok) return null;
@@ -65,7 +90,9 @@ export function creerClientEchanges(baseUrl = process.env.EXCHANGE_SERVICE_URL |
 export async function echangeDuParticipant(fetchExchange, exchangeId, user) {
   const e = await fetchExchange(exchangeId, user);
   if (!e) throw new ApiError(503, 'Le service des échanges est indisponible, réessayez plus tard');
-  if (e.providerId !== user.id && e.requesterId !== user.id) throw new ApiError(403, 'Vous ne participez pas à cet échange');
+  if (e.providerId !== user.id && e.requesterId !== user.id) {
+    throw new ApiError(403, 'Vous ne participez pas à cet échange');
+  }
   return e;
 }
 
