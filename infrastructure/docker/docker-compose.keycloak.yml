@@ -1,7 +1,7 @@
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.0.7
-    command: start-dev --import-realm
+    command: start-dev
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin   # dev only
@@ -9,17 +9,6 @@ services:
       - "8180:8080"
     volumes:
       - keycloak_data:/opt/keycloak/data
-      # Realm « skillswap » importé au premier démarrage (inscription, mot de passe oublié, rôles, clients, SMTP)
-      - ../keycloak/skillswap-realm.json:/opt/keycloak/data/import/skillswap-realm.json:ro
-    depends_on:
-      - mailpit
-
-  # Faux serveur mail de développement : les emails « mot de passe oublié » arrivent sur http://localhost:8025
-  mailpit:
-    image: axllent/mailpit:latest
-    ports:
-      - "8025:8025"
-      - "1025:1025"
 
 volumes:
   keycloak_data:

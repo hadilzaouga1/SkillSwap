@@ -37,7 +37,6 @@
       <div *ngIf="c.documentUrl" class="mb-4 pt-3 border-t border-gray-50 flex items-center justify-between text-sm">
         <div class="flex items-center gap-2 truncate">
           <span class="text-base">📄</span>
-          <!-- CORRECTION ICI : utilisation de baseUrl -->
           <a [href]="baseUrl + c.documentUrl" target="_blank" rel="noopener noreferrer" 
              class="font-bold text-primary hover:underline truncate">
             {{ c.documentName || 'Support de cours' }}
@@ -56,13 +55,31 @@
             <p class="text-xs text-gray-400">Étudiant</p>
           </div>
         </div>
-        <a [routerLink]="['/echanges/nouveau', c.id]" 
-           class="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center hover:bg-primary hover:text-white transition-colors">
-          <lucide-icon [img]="icons.ArrowRight" class="w-5 h-5"></lucide-icon>
-        </a>
+        
+        <!-- BOUTONS D'ACTION -->
+        <div class="flex items-center gap-2">
+          <button type="button" (click)="ouvrirSignalement(c)" title="Signaler cette compétence"
+                  class="px-3 py-1.5 rounded-full text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 transition-colors">
+            Signaler
+          </button>
+          <a [routerLink]="['/echanges/nouveau', c.id]" 
+             class="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center hover:bg-primary hover:text-white transition-colors">
+            <lucide-icon [img]="icons.ArrowRight" class="w-5 h-5"></lucide-icon>
+          </a>
+        </div>
       </div>
     </div>
   </div>
   
   <p *ngIf="competences.length === 0" class="text-center text-gray-500 py-10">Aucune compétence trouvée.</p>
+
+  <!-- MODALE DE SIGNALEMENT (À AJOUTER À LA FIN) -->
+  <app-signaler-modal
+    *ngIf="competenceASignaler"
+    [ouvert]="true"
+    targetType="SKILL"
+    [targetId]="competenceASignaler.id"
+    [targetLabel]="competenceASignaler.titre"
+    (ferme)="fermerSignalement()"
+  ></app-signaler-modal>
 </div>

@@ -1,26 +1,68 @@
 import express from 'express';
 import morgan from 'morgan';
 import { z } from 'zod';
-import { ApiError, authentifier, lireId, valider, creerClientEchanges, echangeDuParticipant, gestionErreurs } from './core.js';
+import {
+  ApiError,
+  authentifier,
+  exigerModerateur,
+  lireId,
+  valider,
+  creerClientEchanges,
+  echangeDuParticipant,
+  gestionErreurs,
+} from './core.js';
 
 const avisSchema = z.object({
   rating: z.number().int('La note doit être un entier').min(1, 'Note minimale : 1').max(5, 'Note maximale : 5'),
   comment: z.string().trim().max(500, '500 caractères maximum').nullish().transform((v) => v || null),
 });
 
+const signalementSchema = z.object({
+  targetType: z.enum(['SKILL', 'USER', 'EXCHANGE', 'REVIEW']).default('SKILL'),
+  targetId: z.coerce.number().int().positive('Identifiant cible requis'),
+  targetLabel: z.string().trim().max(200).nullish().transform((v) => v || null),
+  reportType: z.enum(['SPAM', 'INAPPROPRIATE', 'NO_SHOW', 'MISLEADING', 'OTHER']).default('INAPPROPRIATE'),
+  reason: z.string().trim().min(3, 'Motif trop court (3 caractères minimum)').max(300, '300 caractères maximum'),
+  details: z.string().trim().max(1500, '1500 caractères maximum').nullish().transform((v) => v || null),
+});
+
+const traiterSignalementSchema = z.object({
+  status: z.enum(['RESOLVED_WARNED', 'RESOLVED_ACTION', 'DISMISSED']),
+  moderatorNote: z.string().trim().max(600, '600 caractères maximum').nullish().transform((v) => v || null),
+});
+
 export async function migrer(db) {
-  if (await db.schema.hasTable('reviews')) return;
-  await db.schema.createTable('reviews', (t) => {
-    t.increments('id');
-    t.integer('exchange_id').notNullable();
-    t.integer('reviewer_id').notNullable();
-    t.integer('reviewee_id').notNullable().index();
-    t.integer('rating').notNullable();
-    t.string('comment', 500).nullable();
-    t.string('skill_title', 160).nullable();
-    t.timestamp('created_at').defaultTo(db.fn.now());
-    t.unique(['exchange_id', 'reviewer_id']);
-  });
+  if (!(await db.schema.hasTable('reviews'))) {
+    await db.schema.createTable('reviews', (t) => {
+      t.increments('id');
+      t.integer('exchange_id').notNullable();
+      t.integer('reviewer_id').notNullable();
+      t.integer('reviewee_id').notNullable().index();
+      t.integer('rating').notNullable();
+      t.string('comment', 500).nullable();
+      t.string('skill_title', 160).nullable();
+      t.timestamp('created_at').defaultTo(db.fn.now());
+      t.unique(['exchange_id', 'reviewer_id']);
+    });
+  }
+
+  if (!(await db.schema.hasTable('reports'))) {
+    await db.schema.createTable('reports', (t) => {
+      t.increments('id');
+      t.integer('reporter_id').notNullable().index();
+      t.string('target_type', 24).notNullable();
+      t.integer('target_id').notNullable().index();
+      t.string('target_label', 200).nullable();
+      t.string('report_type', 32).notNullable();
+      t.string('reason', 300).notNullable();
+      t.string('details', 1500).nullable();
+      t.string('status', 24).notNullable().defaultTo('PENDING').index();
+      t.integer('handled_by').nullable();
+      t.string('moderator_note', 600).nullable();
+      t.timestamp('created_at').defaultTo(db.fn.now());
+      t.timestamp('handled_at').nullable();
+    });
+  }
 }
 
 export function badge(moyenne, nb) {
@@ -35,10 +77,36 @@ export function creerApp({ db, fetchExchange = creerClientEchanges(), journal = 
   if (journal) app.use(morgan('tiny'));
   app.use(express.json({ limit: '50kb' }));
   app.get('/health', (_q, res) => res.json({ status: 'UP', service: 'trust-service' }));
-  app.use('/api/reviews', authentifier);
 
-  const vue = (r) => ({ id: r.id, exchangeId: r.exchange_id, reviewerId: r.reviewer_id, revieweeId: r.reviewee_id,
-    rating: r.rating, comment: r.comment, skillTitle: r.skill_title, createdAt: r.created_at });
+  app.use('/api/reviews', authentifier);
+  app.use('/api/reports', authentifier);
+
+  const vue = (r) => ({
+    id: r.id,
+    exchangeId: r.exchange_id,
+    reviewerId: r.reviewer_id,
+    revieweeId: r.reviewee_id,
+    rating: r.rating,
+    comment: r.comment,
+    skillTitle: r.skill_title,
+    createdAt: r.created_at,
+  });
+
+  const vueSignalement = (r) => ({
+    id: r.id,
+    reporterId: r.reporter_id,
+    targetType: r.target_type,
+    targetId: r.target_id,
+    targetLabel: r.target_label,
+    reportType: r.report_type,
+    reason: r.reason,
+    details: r.details,
+    status: r.status,
+    handledBy: r.handled_by,
+    moderatorNote: r.moderator_note,
+    createdAt: r.created_at,
+    handledAt: r.handled_at,
+  });
 
   async function reputation(userId) {
     const l = await db('reviews').where({ reviewee_id: userId });
@@ -49,15 +117,22 @@ export function creerApp({ db, fetchExchange = creerClientEchanges(), journal = 
     return { userId, average: moyenne, count: nb, distribution: repartition, badge: badge(moyenne, nb), rows: l };
   }
 
+  // ---- Avis ----
   app.post('/api/reviews/exchange/:exchangeId', async (req, res) => {
     const id = lireId(req.params.exchangeId, "Identifiant d'échange");
     const d = valider(avisSchema, req.body);
     const e = await echangeDuParticipant(fetchExchange, id, req.user);
-    if (e.status !== 'COMPLETED') throw new ApiError(409, 'Vous pourrez donner votre avis une fois l\'échange terminé');
+    if (e.status !== 'COMPLETED') throw new ApiError(409, "Vous pourrez donner votre avis une fois l'échange terminé");
     const cible = e.providerId === req.user.id ? e.requesterId : e.providerId;
     try {
-      await db('reviews').insert({ exchange_id: id, reviewer_id: req.user.id, reviewee_id: cible,
-        rating: d.rating, comment: d.comment, skill_title: e.skillTitle ?? null });
+      await db('reviews').insert({
+        exchange_id: id,
+        reviewer_id: req.user.id,
+        reviewee_id: cible,
+        rating: d.rating,
+        comment: d.comment,
+        skill_title: e.skillTitle ?? null,
+      });
     } catch (err) {
       if (/unique/i.test(String(err.message))) throw new ApiError(409, 'Vous avez déjà donné votre avis sur cet échange');
       throw err;
@@ -71,15 +146,22 @@ export function creerApp({ db, fetchExchange = creerClientEchanges(), journal = 
     const e = await echangeDuParticipant(fetchExchange, id, req.user);
     const mine = await db('reviews').where({ exchange_id: id, reviewer_id: req.user.id }).first();
     const theirs = mine ? await db('reviews').where({ exchange_id: id, reviewee_id: req.user.id }).first() : null;
-    res.json({ canReview: e.status === 'COMPLETED' && !mine, status: e.status,
-      mine: mine ? vue(mine) : null, theirs: theirs ? vue(theirs) : null });
+    res.json({
+      canReview: e.status === 'COMPLETED' && !mine,
+      status: e.status,
+      mine: mine ? vue(mine) : null,
+      theirs: theirs ? vue(theirs) : null,
+    });
   });
 
   app.get('/api/reviews/user/:userId', async (req, res) => {
     const uid = lireId(req.params.userId, "Identifiant d'étudiant");
     const rep = await reputation(uid);
     const { rows, ...resume } = rep;
-    res.json({ ...resume, reviews: rows.sort((a, b) => b.id - a.id).slice(0, 20).map((r) => ({ ...vue(r), reviewerId: undefined })) });
+    res.json({
+      ...resume,
+      reviews: rows.sort((a, b) => b.id - a.id).slice(0, 20).map((r) => ({ ...vue(r), reviewerId: undefined })),
+    });
   });
 
   app.get('/api/reviews/summary', async (req, res) => {
@@ -90,6 +172,50 @@ export function creerApp({ db, fetchExchange = creerClientEchanges(), journal = 
       out[uid] = { average: resume.average, count: resume.count, badge: resume.badge };
     }
     res.json(out);
+  });
+
+  // ---- Signalements ----
+  app.post('/api/reports', async (req, res) => {
+    const d = valider(signalementSchema, req.body);
+    const [insertedId] = await db('reports').insert({
+      reporter_id: req.user.id,
+      target_type: d.targetType,
+      target_id: d.targetId,
+      target_label: d.targetLabel,
+      report_type: d.reportType,
+      reason: d.reason,
+      details: d.details,
+      status: 'PENDING',
+    });
+    const id = typeof insertedId === 'object' ? insertedId.id : insertedId;
+    const row = await db('reports').where({ id }).first();
+    res.status(201).json(vueSignalement(row));
+  });
+
+  app.get('/api/reports', exigerModerateur, async (req, res) => {
+    const status = String(req.query.status || '').trim().toUpperCase();
+    const query = db('reports').orderBy('id', 'desc').limit(100);
+    if (status && status !== 'ALL') {
+      query.where({ status });
+    }
+    const rows = await query;
+    res.json(rows.map(vueSignalement));
+  });
+
+  app.patch('/api/reports/:id/handle', exigerModerateur, async (req, res) => {
+    const id = lireId(req.params.id, 'Identifiant de signalement');
+    const d = valider(traiterSignalementSchema, req.body);
+    const existing = await db('reports').where({ id }).first();
+    if (!existing) throw new ApiError(404, 'Signalement introuvable');
+
+    await db('reports').where({ id }).update({
+      status: d.status,
+      handled_by: req.user.id,
+      moderator_note: d.moderatorNote,
+      handled_at: db.fn.now(),
+    });
+    const updated = await db('reports').where({ id }).first();
+    res.json(vueSignalement(updated));
   });
 
   app.use((_q, _r, next) => next(new ApiError(404, 'Route introuvable')));
