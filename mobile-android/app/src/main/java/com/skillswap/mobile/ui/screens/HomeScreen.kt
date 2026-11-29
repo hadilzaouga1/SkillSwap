@@ -2,6 +2,7 @@ package com.skillswap.mobile.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
@@ -28,6 +29,7 @@ class HomeActions(
     val ouvrirCredits: () -> Unit,
     val ouvrirMesCompetences: () -> Unit,
     val ouvrirModeration: () -> Unit,
+    val ouvrirPublication: () -> Unit,
     val deconnexion: () -> Unit,
 )
 
@@ -61,6 +63,17 @@ fun HomeScreen(repo: Repository, actions: HomeActions, refresh: Int) {
                 NavigationBarItem(onglet == 3, { onglet = 3 }, { Icon(Icons.Filled.Person, null) }, label = { Text("Profil") })
             }
         },
+        floatingActionButton = {
+            if (onglet == 0) { // On l'affiche seulement sur l'onglet Catalogue
+                FloatingActionButton(
+                    onClick = { actions.ouvrirPublication() },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "Publier une compétence")
+                }
+            }
+        }
     ) { pad ->
         Box(Modifier.padding(pad)) {
             when (onglet) {
