@@ -39,6 +39,7 @@ public class SecurityConfig {
                                 "/api/competences",
                                 "/api/competences/{id:[0-9]+}",
                                 "/api/competences/files/**",
+                                "/api/competences/documents/**",
                                 "/api/categories",
                                 "/api/utilisateurs/{id:[0-9]+}").permitAll()
                         .pathMatchers("/api/admin/**").hasRole("ADMIN")
