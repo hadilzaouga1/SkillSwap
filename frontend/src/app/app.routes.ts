@@ -37,9 +37,17 @@ export const routes: Routes = [
       { path: 'echanges/:id/seance', component: SeanceFicheComponent, canActivate: [authGuard] },
       { path: 'credits', component: MesCreditsComponent, canActivate: [authGuard] },
       
+      // ✅ ROUTE MODÉRATION DES COMPÉTENCES (existante)
       { 
         path: 'moderation/competences', 
         component: CompetencesAValiderComponent,
+        canActivate: [roleGuard('MODERATEUR', 'ADMIN')] 
+      },
+
+      { 
+        path: 'moderation/signalements', 
+        loadComponent: () => import('./features/moderation/signalements-a-traiter/signalements-a-traiter.component')
+          .then(m => m.SignalementsATraiterComponent),
         canActivate: [roleGuard('MODERATEUR', 'ADMIN')] 
       },
 

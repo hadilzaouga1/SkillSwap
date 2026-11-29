@@ -136,7 +136,7 @@ public class CompetenceService {
                 c.setDocumentName(originalName);
                 c.setStoredName(storedName);
                 c.setDocumentSize(file.getSize());
-                c.setDocumentUrl("/api/competences/files/" + storedName);
+                c.setDocumentUrl("/api/competences/documents/" + storedName);
             } catch (IOException e) {
                 throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Erreur lors de l'enregistrement du fichier");
             }

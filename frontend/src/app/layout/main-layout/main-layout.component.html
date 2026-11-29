@@ -29,6 +29,13 @@
         <span *ngIf="isSidebarOpen" class="whitespace-nowrap">Découvrir</span>
       </a>
 
+<a routerLink="/moderation/signalements" 
+   routerLinkActive="bg-primary/10 text-primary"
+   class="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-gray-50 transition-colors font-medium text-gray-600">
+  <span>🚨</span>
+  Signalements
+</a>
+
       <a *ngIf="auth.estConnecte" routerLink="/mes-competences" routerLinkActive="bg-primary/10 text-primary" 
          class="flex items-center gap-4 px-4 py-3.5 rounded-2xl text-gray-500 font-medium hover:bg-gray-50 hover:text-primary transition-all duration-200 group">
         <lucide-icon [img]="icons.BookOpen" class="w-6 h-6 group-hover:scale-110 transition-transform"></lucide-icon>
