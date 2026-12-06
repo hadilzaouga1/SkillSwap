@@ -1,0 +1,21 @@
+# Prometheus dans docker-compose.full.yml : les services sont atteints par leur nom Docker.
+global:
+  scrape_interval: 10s
+scrape_configs:
+  - job_name: skillswap-spring
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['identity-service:8081']   # identity-service
+        labels: { application: identity-service }
+      - targets: ['exchange-service:8082']   # exchange-service
+        labels: { application: exchange-service }
+      - targets: ['skill-service:8084']   # skill-service
+        labels: { application: skill-service }
+      - targets: ['credit-service:8086']   # credit-service
+        labels: { application: credit-service }
+      - targets: ['api-gateway:8085']   # api-gateway
+        labels: { application: api-gateway }
+      - targets: ['discovery-service:8761']   # discovery-service
+        labels: { application: discovery-service }
+      - targets: ['config-server:8888']   # config-server
+        labels: { application: config-server }
