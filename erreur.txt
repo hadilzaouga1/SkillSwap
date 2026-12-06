@@ -1,0 +1,73 @@
+--progress is a global compose flag, better use `docker compose --progress xx build ...
+ Image infrastructure-identity-service Building 
+ Image infrastructure-discovery-service Building 
+ Image infrastructure-config-server Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 1.66kB 0.1s done
+#1 DONE 0.1s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 524B 0.0s done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/maven:3.9-eclipse-temurin-21
+#3 DONE 2.4s
+
+#4 [internal] load metadata for docker.io/library/eclipse-temurin:21-jre
+#4 DONE 2.4s
+
+#5 [internal] load .dockerignore
+#5 transferring context: 70B 0.0s done
+#5 DONE 0.0s
+
+#6 [stage-1 1/4] FROM docker.io/library/eclipse-temurin:21-jre@sha256:6685f53f44eb3e4878625c6995e05384066e9d400df2eb18fcc7888740492ec7
+#6 resolve docker.io/library/eclipse-temurin:21-jre@sha256:6685f53f44eb3e4878625c6995e05384066e9d400df2eb18fcc7888740492ec7 0.0s done
+#6 DONE 0.0s
+
+#7 [build 1/6] FROM docker.io/library/maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320
+#7 resolve docker.io/library/maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 0.0s done
+#7 DONE 0.0s
+
+#8 [internal] load build context
+#8 transferring context: 5.57kB 0.0s done
+#8 DONE 0.0s
+
+#9 [build 2/6] WORKDIR /build
+#9 CACHED
+
+#10 [build 3/6] COPY pom.xml .
+#10 CACHED
+
+#11 [build 4/6] RUN mvn -q -B dependency:go-offline
+#11 CACHED
+
+#12 [build 5/6] COPY src ./src
+#12 DONE 0.0s
+
+#13 [build 6/6] RUN mvn -q -B -DskipTests package
+#13 DONE 37.2s
+
+#14 [stage-1 2/4] RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+#14 CACHED
+
+#15 [stage-1 3/4] WORKDIR /app
+#15 CACHED
+
+#16 [stage-1 4/4] COPY --from=build /build/target/*.jar app.jar
+#16 DONE 0.1s
+
+#17 exporting to image
+#17 exporting layers
+#17 exporting layers 2.5s done
+#17 exporting manifest sha256:a8dcce26ba2bb4bdb4bb96d5f68edb2e3a39a11f62108fcfdff16720b0097a9c 0.0s done
+#17 exporting config sha256:071ff9161c814f4bf60993b31684e22662655e23f1978590f70db60852473023 0.0s done
+#17 exporting attestation manifest sha256:4aba0d681eed0934a60b1e1efb5044129d2c2a321f3e5edfab0f9bc3937a1020 0.0s done
+#17 exporting manifest list sha256:04ce3189548503fd97d626e09904cded7f97a766898b3595411b0a4447a6dc1e 0.0s done
+#17 naming to docker.io/library/infrastructure-identity-service:latest done
+#17 unpacking to docker.io/library/infrastructure-identity-service:latest
+#17 unpacking to docker.io/library/infrastructure-identity-service:latest 0.5s done
+#17 DONE 3.1s
+
+#18 resolving provenance for metadata file
+#18 DONE 0.0s
+ Image infrastructure-identity-service Built 
