@@ -1,0 +1,199 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: api-gateway
+  config:
+    import: optional:configserver:http://config-server:8888
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://127.0.0.1:8180/realms/skillswap
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+      routes:
+        # --- LIGNE AJOUTÉE ICI : Route locale pour l'Actuator (Prometheus) ---
+        - id: actuator-local
+          uri: forward:/
+          predicates:
+            - Path=/actuator/**
+
+        - id: identity-auth
+          uri: ${IDENTITY_URL:http://identity-service:8081}
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: identityCB
+                fallbackUri: forward:/fallback/identity
+        - id: identity-service
+          uri: ${IDENTITY_URL:http://identity-service:8081}
+          predicates:
+            - Path=/api/utilisateurs,/api/utilisateurs/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: identityCB
+                fallbackUri: forward:/fallback/identity
+
+        # ---- Routage DYNAMIQUE via Eureka (lb://) : démonstration pour la matrice SOA ----
+        # GET /lb/skill/api/categories  ->  skill-service (instance trouvée dans Eureka)
+        - id: skill-dynamique-eureka
+          uri: lb://skill-service
+          predicates:
+            - Path=/lb/skill/**
+          filters:
+            - StripPrefix=2
+
+        # ---- skill-service : données par défaut pour les lectures ----
+        - id: skill-categories
+          uri: ${SKILL_URL:http://skill-service:8084}
+          predicates:
+            - Path=/api/categories,/api/categories/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: skillCB
+                fallbackUri: forward:/fallback/categories
+        - id: skill-competences-liste
+          uri: ${SKILL_URL:http://skill-service:8084}
+          predicates:
+            - Path=/api/competences,/api/competences/mes-competences
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: skillCB
+                fallbackUri: forward:/fallback/competences
+        - id: skill-competences
+          uri: ${SKILL_URL:http://skill-service:8084}
+          predicates:
+            - Path=/api/competences/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: skillCB
+                fallbackUri: forward:/fallback/skill
+        - id: skill-service-moderation
+          uri: ${SKILL_URL:http://skill-service:8084}
+          predicates:
+            - Path=/api/moderation/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: skillCB
+                fallbackUri: forward:/fallback/skill
+
+        # ---- exchange et credit : jamais de fausses données (argent / transactions) ----
+        - id: exchange-service
+          uri: ${EXCHANGE_URL:http://exchange-service:8082}
+          predicates:
+            - Path=/api/exchanges,/api/exchanges/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: exchangeCB
+                fallbackUri: forward:/fallback/exchange
+        - id: credit-service
+          uri: ${CREDIT_URL:http://credit-service:8086}
+          predicates:
+            - Path=/api/credits/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: creditCB
+                fallbackUri: forward:/fallback/credit
+
+        - id: session-service
+          uri: ${SESSION_URL:http://session-service:8087}
+          predicates:
+            - Path=/api/sessions/**
+          filters:
+            - StripPrefix=0
+            - name: CircuitBreaker
+              args:
+                name: sessionCB
+                fallbackUri: forward:/fallback/session
+        - id: trust-service-reports
+          uri: ${TRUST_URL:http://trust-service:8088}
+          predicates:
+            - Path=/api/reports,/api/reports/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: trustCB
+                fallbackUri: forward:/fallback/trust
+        - id: trust-service
+          uri: ${TRUST_URL:http://trust-service:8088}
+          predicates:
+            - Path=/api/reviews/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: trustCB
+                fallbackUri: forward:/fallback/trust
+
+        # ---- notification-service : données par défaut pour les lectures ----
+        - id: notification-unread
+          uri: ${NOTIFICATION_URL:http://notification-service:8089}
+          predicates:
+            - Path=/api/notifications/unread-count
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: notificationCB
+                fallbackUri: forward:/fallback/notifications-unread
+        - id: notification-liste
+          uri: ${NOTIFICATION_URL:http://notification-service:8089}
+          predicates:
+            - Path=/api/notifications
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: notificationCB
+                fallbackUri: forward:/fallback/notifications
+        - id: notification-service
+          uri: ${NOTIFICATION_URL:http://notification-service:8089}
+          predicates:
+            - Path=/api/notifications/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: notificationCB
+                fallbackUri: forward:/fallback/notification
+
+        # ai-service : volontairement sans Circuit Breaker (réponses longues, jusqu'à 25 s)
+        - id: ai-service
+          uri: ${AI_URL:http://ai-service:8090}
+          predicates:
+            - Path=/api/ai/**
+        - id: admin-service
+          uri: ${IDENTITY_URL:http://identity-service:8081}
+          predicates:
+            - Path=/api/admin/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: identityCB
+                fallbackUri: forward:/fallback/identity
+
+skillswap:
+  identity:
+    url: ${IDENTITY_URL:http://identity-service:8081}
+    internal-key: dev-internal-key-change-me
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}

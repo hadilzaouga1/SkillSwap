@@ -1,0 +1,21 @@
+# Prometheus quand les services tournent sur la machine (IntelliJ) : on les atteint via host.docker.internal.
+global:
+  scrape_interval: 10s
+scrape_configs:
+  - job_name: skillswap-spring
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['host.docker.internal:8081']   # identity-service
+        labels: { application: identity-service }
+      - targets: ['host.docker.internal:8082']   # exchange-service
+        labels: { application: exchange-service }
+      - targets: ['host.docker.internal:8084']   # skill-service
+        labels: { application: skill-service }
+      - targets: ['host.docker.internal:8086']   # credit-service
+        labels: { application: credit-service }
+      - targets: ['host.docker.internal:8085']   # api-gateway
+        labels: { application: api-gateway }
+      - targets: ['host.docker.internal:8761']   # discovery-service
+        labels: { application: discovery-service }
+      - targets: ['host.docker.internal:8888']   # config-server
+        labels: { application: config-server }
