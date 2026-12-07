@@ -1,5 +1,6 @@
 import { creerApp } from './app.js';
 import { creerFournisseur } from './providers.js';
+import { demarrerEnregistrementEureka } from './eureka.js';
 
 const port = Number(process.env.PORT || 8090);
 const fournisseur = creerFournisseur();
@@ -10,3 +11,5 @@ creerApp({ fournisseur }).listen(port, () =>
     })`
   )
 );
+
+demarrerEnregistrementEureka({ nom: 'ai-service', port });

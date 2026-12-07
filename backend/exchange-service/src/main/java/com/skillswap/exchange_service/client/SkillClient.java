@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
 // "skill-service" est résolu via Eureka (spring.application.name du skill-service).
-@FeignClient(name = "skill-service")
+@FeignClient(name = "skill-service", fallbackFactory = FeignFallbacks.Skill.class)
 public interface SkillClient {
 
     @GetMapping("/api/competences/{id}")

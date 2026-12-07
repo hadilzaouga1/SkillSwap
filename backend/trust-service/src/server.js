@@ -1,6 +1,7 @@
 import { creerDb } from './core.js';
 import { creerApp, migrer } from './app.js';
 import { demarrerConsommateurTrust, migrerKafkaLog } from './kafkaConsumer.js';
+import { demarrerEnregistrementEureka } from './eureka.js';
 
 const port = Number(process.env.PORT || 8088);
 const db = creerDb({ nom: 'skillswap_trust' });
@@ -16,3 +17,5 @@ if (process.env.KAFKA_ENABLED !== 'false') {
     console.error('[trust-service][kafka] Impossible de démarrer le consommateur :', err.message);
   });
 }
+
+demarrerEnregistrementEureka({ nom: 'trust-service', port });

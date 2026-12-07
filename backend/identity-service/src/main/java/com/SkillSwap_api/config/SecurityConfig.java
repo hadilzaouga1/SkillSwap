@@ -32,6 +32,7 @@ public class SecurityConfig {
             // Autorise l'accès public à l'authentification et à Swagger
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/internal/**").permitAll()
+                .requestMatchers("/actuator/**").permitAll()
                 .requestMatchers("/api/utilisateurs/**").permitAll()
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .anyRequest().authenticated()
