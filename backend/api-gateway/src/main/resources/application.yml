@@ -17,7 +17,7 @@ spring:
         - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
       routes:
         - id: identity-auth
-          uri: http://localhost:8081
+          uri: ${IDENTITY_URL:http://localhost:8081}
           predicates:
             - Path=/api/auth/**
           filters:
@@ -26,7 +26,7 @@ spring:
                 name: identityCB
                 fallbackUri: forward:/fallback/identity
         - id: identity-service
-          uri: http://localhost:8081
+          uri: ${IDENTITY_URL:http://localhost:8081}
           predicates:
             - Path=/api/utilisateurs,/api/utilisateurs/**
           filters:
@@ -35,9 +35,18 @@ spring:
                 name: identityCB
                 fallbackUri: forward:/fallback/identity
 
+        # ---- Routage DYNAMIQUE via Eureka (lb://) : démonstration pour la matrice SOA ----
+        # GET /lb/skill/api/categories  ->  skill-service (instance trouvée dans Eureka)
+        - id: skill-dynamique-eureka
+          uri: lb://skill-service
+          predicates:
+            - Path=/lb/skill/**
+          filters:
+            - StripPrefix=2
+
         # ---- skill-service : données par défaut pour les lectures ----
         - id: skill-categories
-          uri: http://localhost:8084
+          uri: ${SKILL_URL:http://localhost:8084}
           predicates:
             - Path=/api/categories,/api/categories/**
           filters:
@@ -46,7 +55,7 @@ spring:
                 name: skillCB
                 fallbackUri: forward:/fallback/categories
         - id: skill-competences-liste
-          uri: http://localhost:8084
+          uri: ${SKILL_URL:http://localhost:8084}
           predicates:
             - Path=/api/competences,/api/competences/mes-competences
           filters:
@@ -55,7 +64,7 @@ spring:
                 name: skillCB
                 fallbackUri: forward:/fallback/competences
         - id: skill-competences
-          uri: http://localhost:8084
+          uri: ${SKILL_URL:http://localhost:8084}
           predicates:
             - Path=/api/competences/**
           filters:
@@ -64,7 +73,7 @@ spring:
                 name: skillCB
                 fallbackUri: forward:/fallback/skill
         - id: skill-service-moderation
-          uri: http://localhost:8084
+          uri: ${SKILL_URL:http://localhost:8084}
           predicates:
             - Path=/api/moderation/**
           filters:
@@ -75,7 +84,7 @@ spring:
 
         # ---- exchange et credit : jamais de fausses données (argent / transactions) ----
         - id: exchange-service
-          uri: http://localhost:8082
+          uri: ${EXCHANGE_URL:http://localhost:8082}
           predicates:
             - Path=/api/exchanges,/api/exchanges/**
           filters:
@@ -84,7 +93,7 @@ spring:
                 name: exchangeCB
                 fallbackUri: forward:/fallback/exchange
         - id: credit-service
-          uri: http://localhost:8086
+          uri: ${CREDIT_URL:http://localhost:8086}
           predicates:
             - Path=/api/credits/**
           filters:
@@ -94,7 +103,7 @@ spring:
                 fallbackUri: forward:/fallback/credit
 
         - id: session-service
-          uri: http://localhost:8087
+          uri: ${SESSION_URL:http://localhost:8087}
           predicates:
             - Path=/api/sessions/**
           filters:
@@ -104,7 +113,7 @@ spring:
                 name: sessionCB
                 fallbackUri: forward:/fallback/session
         - id: trust-service-reports
-          uri: http://localhost:8088
+          uri: ${TRUST_URL:http://localhost:8088}
           predicates:
             - Path=/api/reports,/api/reports/**
           filters:
@@ -113,7 +122,7 @@ spring:
                 name: trustCB
                 fallbackUri: forward:/fallback/trust
         - id: trust-service
-          uri: http://localhost:8088
+          uri: ${TRUST_URL:http://localhost:8088}
           predicates:
             - Path=/api/reviews/**
           filters:
@@ -124,7 +133,7 @@ spring:
 
         # ---- notification-service : données par défaut pour les lectures ----
         - id: notification-unread
-          uri: http://localhost:8089
+          uri: ${NOTIFICATION_URL:http://localhost:8089}
           predicates:
             - Path=/api/notifications/unread-count
           filters:
@@ -133,7 +142,7 @@ spring:
                 name: notificationCB
                 fallbackUri: forward:/fallback/notifications-unread
         - id: notification-liste
-          uri: http://localhost:8089
+          uri: ${NOTIFICATION_URL:http://localhost:8089}
           predicates:
             - Path=/api/notifications
           filters:
@@ -142,7 +151,7 @@ spring:
                 name: notificationCB
                 fallbackUri: forward:/fallback/notifications
         - id: notification-service
-          uri: http://localhost:8089
+          uri: ${NOTIFICATION_URL:http://localhost:8089}
           predicates:
             - Path=/api/notifications/**
           filters:
@@ -153,11 +162,11 @@ spring:
 
         # ai-service : volontairement sans Circuit Breaker (réponses longues, jusqu'à 25 s)
         - id: ai-service
-          uri: http://localhost:8090
+          uri: ${AI_URL:http://localhost:8090}
           predicates:
             - Path=/api/ai/**
         - id: admin-service
-          uri: http://localhost:8081
+          uri: ${IDENTITY_URL:http://localhost:8081}
           predicates:
             - Path=/api/admin/**
           filters:
@@ -168,5 +177,23 @@ spring:
 
 skillswap:
   identity:
-    url: http://localhost:8081
+    url: ${IDENTITY_URL:http://localhost:8081}
     internal-key: dev-internal-key-change-me
+# Observabilité : exposée localement pour ne pas dépendre du Config Server
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,gateway
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}

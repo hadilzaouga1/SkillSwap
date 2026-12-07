@@ -4,6 +4,8 @@
 spring:
   cloud:
     openfeign:
+      circuitbreaker:
+        enabled: true          # chaque appel Feign passe par un Circuit Breaker Resilience4j
       client:
         config:
           default:
@@ -31,12 +33,8 @@ resilience4j:
       default:
         timeout-duration: 4s                     # le défaut de Spring Cloud est 1 s !
 
-# --- Actuator : pour visualiser l'état des circuits ---
+# --- Actuator : état des circuits (les endpoints Prometheus/health viennent de application.yml) ---
 management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info,circuitbreakers,circuitbreakerevents
   health:
     circuitbreakers:
       enabled: true

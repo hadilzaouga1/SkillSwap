@@ -35,6 +35,7 @@ public class SecurityConfig {
                 .authorizeExchange(ex -> ex
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()
                         .pathMatchers("/fallback/**").permitAll()
+                        .pathMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                         .pathMatchers(HttpMethod.GET,
                                 "/api/competences",
                                 "/api/competences/{id:[0-9]+}",
@@ -66,7 +67,15 @@ public class SecurityConfig {
         if (!(roles instanceof Collection<?> liste)) {
             return List.of();
         }
+        // Le realm Keycloak utilise STUDENT / MODERATOR / ADMIN, l'application ETUDIANT / MODERATEUR / ADMIN :
+        // on ajoute l'équivalent français pour que les deux nomenclatures fonctionnent.
         return liste.stream()
+                .map(String::valueOf)
+                .flatMap(r -> switch (r) {
+                    case "MODERATOR" -> java.util.stream.Stream.of(r, "MODERATEUR");
+                    case "STUDENT" -> java.util.stream.Stream.of(r, "ETUDIANT");
+                    default -> java.util.stream.Stream.of(r);
+                })
                 .<GrantedAuthority>map(r -> new SimpleGrantedAuthority("ROLE_" + r))
                 .toList();
     }

@@ -1,6 +1,7 @@
 import { creerDb } from './core.js';
 import { creerApp, migrer } from './app.js';
 import { demarrerConsommateurNotifications } from './kafkaConsumer.js';
+import { demarrerEnregistrementEureka } from './eureka.js';
 
 const port = Number(process.env.PORT || 8089);
 const db = creerDb({ nom: 'skillswap_notification' });
@@ -15,3 +16,5 @@ if (process.env.KAFKA_ENABLED !== 'false') {
     console.error('[notification-service][kafka] Impossible de démarrer le consommateur :', err.message);
   });
 }
+
+demarrerEnregistrementEureka({ nom: 'notification-service', port });

@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Les routes /internal/** ne passent pas par la Gateway : communication entre services uniquement.
  * Toutes les opérations sont idempotentes : on peut les renvoyer sans risque après une erreur.
  */
-@FeignClient(name = "credit-service", configuration = CreditClientConfig.class)
+@FeignClient(name = "credit-service", configuration = CreditClientConfig.class, fallbackFactory = FeignFallbacks.Credit.class)
 public interface CreditClient {
 
     /** Crédits possédés / bloqués / disponibles d'un utilisateur. */
